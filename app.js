@@ -24,11 +24,24 @@
   // ---------- saving ----------
   var saveTimer = null, pushTimer = null, dirty = false;
   function saveNotes() {
-    dirty = true;
+    dirty = true; lsSet("unsent", true); renderSync();
     clearTimeout(saveTimer); saveTimer = setTimeout(flushNotes, 400);
     clearTimeout(pushTimer); pushTimer = setTimeout(pushNotes, 5000);
   }
   function flushNotes() { clearTimeout(saveTimer); return S.set("notes", notes).catch(function () { showNotice("This device could not save your place. Its storage may be full."); }); }
+  // Beside "Sync" in the menu: when this device last synced, or that something here has not reached Google yet.
+  function unsentEdits() {
+    return Object.keys(notes.ch).some(function (id) {
+      var n = notes.ch[id], c = chapters[id];
+      return (n.back || []).length || (n.ed || []).some(function (e, k) { return !e.sg && c && c.over && c.over.state[k] === "on"; });
+    });
+  }
+  function renderSync() {
+    var at = lsGet("synced", 0), d = new Date(at), today = d.toDateString() === new Date().toDateString();
+    $("syncTime").textContent = !at ? "Not synced yet" : lsGet("unsent", false) || unsentEdits() ? "Changes waiting"
+      : "Synced " + (today ? "" : d.toLocaleDateString("en-AU", { day: "numeric", month: "short" }) + ", ") + d.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" });
+  }
+  function synced() { lsSet("synced", Date.now()); lsSet("unsent", dirty); renderSync(); }
   function saveChapter(id) {
     var c = chapters[id], n = note(id), s = sentences[c.idx];
     n.at = { i: c.idx, s: s ? s.text : "" }; n.atAt = Date.now(); saveNotes();
@@ -571,11 +584,12 @@
     });
   }
   function pushNotes() {
-    if (!dirty || busy || !G.signedIn() || !navigator.onLine) return;
+    if (!dirty || !G.signedIn() || !navigator.onLine) return;
+    if (busy) { clearTimeout(pushTimer); pushTimer = setTimeout(pushNotes, 3000); return; }
     busy = true;
     pullNotes().then(function (changed) {
       var sent = JSON.stringify(notes);
-      return (dirty ? G.writeNotes(JSON.parse(sent)) : Promise.resolve()).then(function () { dirty = JSON.stringify(notes) !== sent; flushNotes(); if (changed) show(); });
+      return (dirty ? G.writeNotes(JSON.parse(sent)) : Promise.resolve()).then(function () { dirty = JSON.stringify(notes) !== sent; synced(); flushNotes(); if (changed) show(); });
     }).catch(function () { dirty = true; }).then(function () { busy = false; });
   }
   // Checks both manuscripts and downloads only the ones that changed.
@@ -614,7 +628,8 @@
       if (!notes.docs.length) { busy = false; setStatus(""); setup(); return; }
       return pullBooks().then(function (r) {
         flushNotes(); if (r.changed || !lib.order.length) { show(); noteNews = false; r.changed = false; }
-        return (dirty ? G.writeNotes(notes) : Promise.resolve()).then(function () { dirty = false; notesProblem = null; }, function (e) { notesProblem = e; }).then(function () {
+        var sent = JSON.stringify(notes);
+        return (dirty ? G.writeNotes(JSON.parse(sent)) : Promise.resolve()).then(function () { dirty = JSON.stringify(notes) !== sent; notesProblem = null; synced(); if (dirty) { clearTimeout(pushTimer); pushTimer = setTimeout(pushNotes, 3000); } }, function (e) { notesProblem = e; }).then(function () {
           showNotice(notesProblem ? "Your bookmarks and place are saved on this device, but not shared with your other devices yet." + detail(notesProblem) : "");
           if (r.changed || noteNews || !lib.order.length) show();
           setStatus(r.news.length ? "Updated: " + (r.news.length > 3 ? r.news.length + " chapters" : r.news.join(", ")) + "." : "Up to date.");
@@ -1008,7 +1023,7 @@
     return S.get("draft").then(function (d) { if (!d || !chapters[d.id] || editing) return; if (lib.current !== d.id) switchTo(d.id); touched = true; enterEdit(d); setStatus("The edit you had not saved is back. Save it or cancel it."); }, function () {});
   }
 
-  function useFiles(ids) { notes.docs = ids.map(function (id) { return { id: id }; }); notes.docsAt = Date.now(); dirty = true; flushNotes(); }
+  function useFiles(ids) { notes.docs = ids.map(function (id) { return { id: id }; }); notes.docsAt = Date.now(); dirty = true; lsSet("unsent", true); flushNotes(); }
   // The embedded chooser, kept as a second way in.
   function chooseHere() {
     if (!G.signedIn()) { try { sessionStorage.setItem("bows:pick", "1"); } catch (e) {} G.signIn(false); return; }
@@ -1078,7 +1093,7 @@
 
   // ---------- wiring ----------
   // The menu under the logo. It closes after a choice, except while "Clear device" waits for its second press.
-  function menu(on) { $("logoMenu").classList.toggle("hidden", !on); $("logoBtn").setAttribute("aria-expanded", String(on)); }
+  function menu(on) { if (on) renderSync(); $("logoMenu").classList.toggle("hidden", !on); $("logoBtn").setAttribute("aria-expanded", String(on)); }
   $("logoBtn").addEventListener("click", function (e) { e.stopPropagation(); menu($("logoMenu").classList.contains("hidden")); });
   $("logoMenu").addEventListener("click", function (e) { if (e.target !== $("forgetBtn") || !sure) menu(false); });
   document.addEventListener("click", function (e) { if (!e.target.closest(".menu")) menu(false); });
@@ -1097,7 +1112,7 @@
   $("forgetBtn").addEventListener("click", function () {
     var b = this;
     if (!sure) { sure = true; b.textContent = "Press again to clear"; setTimeout(function () { sure = false; b.textContent = "Clear device"; }, 4000); return; }
-    stop(); A.halt(); clearTimeout(saveTimer); clearTimeout(pushTimer); lsSet("voiceHere", false);
+    stop(); A.halt(); clearTimeout(saveTimer); clearTimeout(pushTimer); lsSet("voiceHere", false); lsSet("synced", 0); lsSet("unsent", false);
     if (window.caches) caches.delete("transformers-cache");
     S.clear().then(function () { G.forget(); location.reload(); });
   });

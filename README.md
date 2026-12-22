@@ -32,6 +32,7 @@ Made-up text and a pretend Google (`tests/harness.py`). They need `pip install p
 - `node tests/test_edits.js`: thousands of random edits become suggestions and back
 - `tests/test_editing.py`: the whole editing flow, undo and redo, the menu
 - `tests/test_offer.py`: the one-time setup link
+- `tests/test_sync_time.py`: the time of the last sync, and the warning while something has not reached Google
 - `tests/test_voices.py`: choosing voices. `TEST_FILES` is a folder holding `tone.mp3` (24 kHz mono, 64 kbps, no header)
 - `tests/test_audio.py`: slow, with the real voice. `VOICE_CDN` is a `node_modules` folder with kokoro-js, phonemizer, @breezystack/lamejs and @huggingface/transformers 3.5.1; `VOICE_MODEL` holds the Kokoro ONNX files
 

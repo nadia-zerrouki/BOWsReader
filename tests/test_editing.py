@@ -62,7 +62,7 @@ with sync_playwright() as p:
     while not g.is_disabled('#undoBtn'): g.click('#undoBtn')
     n = len(D.ids()); g.click('#saveEditBtn'); g.wait_for_timeout(500); check('undone edits send nothing', status(g) == 'There was nothing to save.' and len(D.ids()) == n, status(g)); check('icons back', not g.is_disabled('#addBmBtn'))
     # the menu under the logo
-    g.click('#logoBtn'); check('menu order', g.evaluate("[...logoMenu.children].filter(e=>e.textContent&&e.offsetHeight).map(e=>e.textContent).join()") == 'Sync,Book audio,Choose books,Privacy,Terms,Clear device')
+    g.click('#logoBtn'); check('menu order', g.evaluate("[...logoMenu.children].filter(e=>e.textContent&&e.offsetHeight).map(e=>e.textContent.replace(/ (Synced|Changes|Not).*/,'')).join()") == 'Sync,Book audio,Choose books,Privacy,Terms,Clear device')
     for name in ('Privacy', 'Terms'):
         with c.expect_page() as new: g.click('#logoMenu >> text=' + name)
         q = new.value; q.wait_for_load_state(); check(name + ' opens', name.lower() in q.url and 'BOWsReader' in q.inner_text('h1'), q.url); q.close(); g.click('#logoBtn')
