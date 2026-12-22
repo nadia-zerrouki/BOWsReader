@@ -6,7 +6,7 @@ import { Mp3Encoder } from "https://cdn.jsdelivr.net/npm/@breezystack/lamejs@1.2
 
 const MODEL = "onnx-community/Kokoro-82M-v1.0-ONNX", VOICES = "https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/voices/";
 const RATE = 24000, KBPS = 64;
-let tts = null, device = "", stopped = false;
+let tts = null, device = "", stopped = false, accent = "en-us";
 const voiceFiles = {}, gains = {}, spoken = {};
 
 function load(kind) {
@@ -43,7 +43,7 @@ const tidy = (s) => s.replace(/oːɹ/g, "ɔːɹ").replace(/ʲ/g, "j").replace(/r
 async function sounds(text) {
   // Commas and points inside numbers are part of the number.
   const parts = text.replace(/[‘’]/g, "'").split(/(\s*(?:[;!?—–…"“”()]|[,.:](?!\d))+\s*)/); let out = "";
-  for (let i = 0; i < parts.length; i++) out += i % 2 ? parts[i].replace("–", "—") : parts[i].trim() ? (await phonemize(parts[i], "en-us")).join(" ") : "";
+  for (let i = 0; i < parts.length; i++) out += i % 2 ? parts[i].replace("–", "—") : parts[i].trim() ? (await phonemize(parts[i], accent)).join(" ") : "";
   return tidy(out).trim();
 }
 const bare = (s) => s.replace(/[ˈˌ]/g, "");
@@ -55,8 +55,8 @@ async function withNames(text, names) {
     const there = (same.match(new RegExp("(?<![\\p{L}'])" + esc(w) + "(?=s?(?:'s)?(?!\\p{L}))", "giu")) || []).length;
     if (!there) continue;
     let done = 0;
-    if (!spoken[w]) spoken[w] = bare(await sounds(w));
-    const loose = spoken[w].split("").map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[ˈˌ]?");
+    const key = accent + w; if (!spoken[key]) spoken[key] = bare(await sounds(w));
+    const loose = spoken[key].split("").map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[ˈˌ]?");
     p = p.replace(new RegExp("(^|[^\\p{L}ːˈˌ])[ˈˌ]?" + loose, "gu"), (m, a) => { done++; return a + names[w]; });
     if (done < there) return apart(same, names, esc);
   }
@@ -125,6 +125,7 @@ async function chapter(m) {
     try { await load(gpu ? "webgpu" : "wasm"); } catch (e) { if (!gpu) throw e; await load("wasm"); }
   }
   const key = JSON.stringify(m.narrator);
+  accent = m.narrator.british ? "en" : "en-us";
   let gain;
   // Some graphics chips produce noise. Then the main processor does the work instead: slower, but right.
   try { gain = await gainFor(key, m.narrator); } catch (e) { if (device !== "webgpu") throw e; tts = null; await load("wasm"); gain = await gainFor(key, m.narrator); }

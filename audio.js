@@ -25,8 +25,9 @@ window.ChapterAudio = (function () {
     return 0;
   }
   // What each sentence should sound like. A sentence's mark changes when its words, voice, pause or a name in it changes.
+  function keyOf(n) { return JSON.stringify([n.sound, n.speech, n.speed].concat(n.british ? [true] : [])); }
   function plan(v, id, text, sentences) {
-    var n = v.narrators[narratorOf(v, id, text)], key = JSON.stringify([n.sound, n.speech, n.speed]);
+    var n = v.narrators[narratorOf(v, id, text)], key = keyOf(n);
     var names = Object.keys(v.names).sort();
     // A sentence that runs on ("No!" he said.) is spoken in one breath with the one before it.
     var groups = [], of = [];
@@ -39,7 +40,7 @@ window.ChapterAudio = (function () {
     var segs = groups.map(function (s, i) {
       var last = i === groups.length - 1 || groups[i + 1].p !== s.p, low = s.text.toLowerCase().replace(/’/g, "'");
       var used = names.filter(function (w) { return low.indexOf(w.toLowerCase()) >= 0; }).map(function (w) { return w + "=" + v.names[w]; }).join(";");
-      return { text: s.text, a: s.a, b: s.b, pause: last ? 0.45 : 0.12, h: hash([s.text, last, key, used].join("|")) };
+      return { text: s.text, a: s.a, b: s.b, pause: last ? 0.45 : 0.12, last: last, used: used, h: hash([s.text, last, key, used].join("|")) };
     });
     return { narrator: n, segs: segs, of: of, h: hash(segs.map(function (x) { return x.h; }).join(",")) };
   }
@@ -108,9 +109,13 @@ window.ChapterAudio = (function () {
   function keep(id, buf, stamp) { return S.set("audio:" + id, buf).then(function () { here[id] = stamp; return S.set("audioHere", here); }); }
   // Pairs the sentences in the file with the sentences now on the page. Changed sentences have no pair.
   function pair(segs, planned) {
-    var toPage = [], toFile = [], from = 0;
+    var toPage = [], toFile = [], from = 0, own = {}, alt = {};
+    planned.forEach(function (p) { own[p.h] = true; });
+    // Audio made in another voice still belongs to the same sentences, so the highlight can follow it until it is replaced.
+    if (segs.filter(function (s) { return own[s.h]; }).length < segs.length / 2) window.VOICES.forEach(function (vo) { var key = keyOf(vo); planned.forEach(function (p, i) { alt[hash([p.text, p.last, key, p.used].join("|"))] = alt[hash([p.text, p.last, key, p.used].join("|"))] || p.h; }); });
     segs.forEach(function (s, a) {
-      for (var i = from; i < Math.min(planned.length, from + 60); i++) if (planned[i].h === s.h) { toPage[a] = i; toFile[i] = a; from = i + 1; break; }
+      var h = alt[s.h] || s.h;
+      for (var i = from; i < Math.min(planned.length, from + 60); i++) if (planned[i].h === h) { toPage[a] = i; toFile[i] = a; from = i + 1; break; }
     });
     return { toPage: toPage, toFile: toFile };
   }
@@ -181,6 +186,8 @@ window.ChapterAudio = (function () {
       });
     });
   }
+  // One spoken line, to try a voice. Nothing is saved.
+  function sample(voice, text, names, onEvent) { return speak({ type: "chapter", segs: [{ n: 0, text: text, pause: 0.3 }], narrator: voice, names: names }, onEvent).then(function (o) { return o && o[0] ? URL.createObjectURL(new Blob([o[0]], { type: "audio/mpeg" })) : null; }); }
   function stop() { if (stopNow) stopNow(); }
   function halt() { if (worker) { worker.terminate(); worker = null; } if (haltNow) haltNow(); }
   // A renamed chapter keeps its audio, matched by its number. Copies of chapters that no longer exist leave this device.
@@ -196,6 +203,6 @@ window.ChapterAudio = (function () {
     return gone.length ? S.set("audioHere", here) : Promise.resolve();
   }
 
-  return { restore: restore, pull: pull, has: has, state: state, onDevice: onDevice, load: load, ready: ready, release: release, pair: pair, plan: plan, setup: setup, narratorOf: narratorOf, make: make, stop: stop, halt: halt, adopt: adopt, stale: function () { return Object.keys(here).filter(function (id) { return index.ch[id] && here[id] !== index.ch[id].u; }); },
+  return { sample: sample, restore: restore, pull: pull, has: has, state: state, onDevice: onDevice, load: load, ready: ready, release: release, pair: pair, plan: plan, setup: setup, narratorOf: narratorOf, make: make, stop: stop, halt: halt, adopt: adopt, stale: function () { return Object.keys(here).filter(function (id) { return index.ch[id] && here[id] !== index.ch[id].u; }); },
     entry: function (id) { return index.ch[id]; }, fileName: fileName, pack: pack, unpack: unpack };
 })();

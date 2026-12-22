@@ -24,11 +24,12 @@ def doc(title, chapters, rev='r1'):
 class Google:
     def __init__(s, docs, cdn=None, model=None):
         if model: serve_files(model)
-        s.docs, s.cdn, s.model, s.app, s.files, s.log, s.life, s.n, s.fail = docs, cdn, model, {}, {}, [], 3600, 0, False
+        s.docs, s.cdn, s.model, s.app, s.files, s.log, s.life, s.n, s.fail, s.stub = docs, cdn, model, {}, {}, [], 3600, 0, False, None
     def route(s, r):
         u, m = r.request.url, r.request.method
         if u.startswith(URL):
             if 'config.js' in u: return r.fulfill(body='window.BOWS_CONFIG={clientId:"c",apiKey:"k",projectNumber:"1"}', content_type='text/javascript')
+            if s.stub and 'voice-worker.js' in u: return r.fulfill(body=s.stub, content_type='text/javascript')
             return r.continue_()
         if u.startswith('http://127.0.0.1:8124/'): return r.continue_()
         if m == 'OPTIONS': return r.fulfill(status=204, headers=CORS)

@@ -70,16 +70,18 @@
     <div class="phead"><b>Book audio</b><button class="ibtn" id="audioClose" title="Close" aria-label="Close book audio"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <p id="audioSum"></p>
     <p class="hint" id="audioOld"></p>
+    <div id="voiceRows"></div>
+    <div id="voiceAsk" hidden><p></p><button class="primary" id="voiceUse"></button><button class="ghost" id="voiceKeep"></button></div>
     <div id="audioMake">
       <button class="primary" id="audioAll">Update audio</button>
       <button class="ghost" id="audioOne">This chapter only</button>
       <button class="ghost danger" id="audioStop" hidden>Stop</button>
       <p class="hint" id="audioFirst">The first time, the voice itself is downloaded: about 330 MB, once only, on this computer.</p>
     </div>
-    <p class="hint" id="audioPhone">The natural voices are made on your laptop, not on this phone. Open the app there, press the logo, choose Book audio, then “This chapter only” or “Update audio”. The audio then appears here by itself.</p>
+    <p class="hint" id="audioPhone">Voices are changed and audio is made on your laptop. It then appears here by itself.</p>
     <div id="audioProg" hidden><p id="audioProgText" aria-live="polite"></p><progress id="audioBar" max="1" value="0" aria-label="Progress"></progress></div>
     <button class="ghost" id="audioKeep" hidden></button>
-    <label class="hint" id="narratorRow">Voice for this chapter <select id="narrator"></select></label>
+    <label class="hint" id="narratorRow">This chapter is read by <select id="narrator"></select></label>
   </div>
   <p class="status" id="status"></p>
   </div>
@@ -130,6 +132,7 @@
 <script src="store.js"></script>
 <script src="google.js"></script>
 <script src="edits.js"></script>
+<script src="voices.js"></script>
 <script src="audio.js"></script>
 <script src="app.js"></script>
 </body>

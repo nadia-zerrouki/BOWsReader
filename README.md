@@ -1,30 +1,36 @@
 # BOWsReader
 
-A reading and listening app. It shows manuscripts kept in Google Docs, reads them aloud with the device's own voices, and works offline.
+A reading, listening and editing app for documents kept in Google Docs. It shows each document as chapters, reads them aloud and works offline. It is a static site: no server, no build step, no AI service.
 
-No book text is stored in this repository.
+No book text, character names, document IDs or audio are stored in this repository. Keep it that way.
 
 ## Files
 
 - `index.html`, `style.css`: the page and its look
-- `app.js`: reading, listening, find, bookmarks, stars, syncing
-- `store.js`: offline storage, turning a Google Doc into chapters, merging notes between devices
-- `google.js`: Google sign-in, file chooser, reading the Docs, the shared notes file
-- `config.js`: the three values from the Google Cloud project
+- `topbar.css`, `voices.js`, `voice-worker.js`: the top bar, menu and player; the list of voices; the voice engine. **These three are the same files as in ArtimistalUniversalReader. Change both together**
+- `app.js`: reading, listening, find, bookmarks, stars, editing, syncing
+- `edits.js`: turns edits into Google Docs suggestions
+- `audio.js`: chapter audio: what is out of date, making it, keeping it in Drive and on the device
+- `store.js`: storage on the device, turning a Google Doc into chapters, merging notes between devices
+- `google.js`: Google sign-in, file chooser, Docs and Drive
+- `config.js`: Google client ID, API key and project number. Public by design; the key only works from this site
 - `sw.js`, `manifest.webmanifest`, icons: make it installable and available offline
-
-## How it works
-
-- There is no server and no build step. The files are served as they are by GitHub Pages.
-- Google permissions are limited to the files picked in the app (`drive.file`) and the app's own notes (`drive.appdata`).
-- Each Heading 1 in a manuscript starts a chapter. The book number comes from the document's name ("Book 1", "Book 2").
-- Bookmarks, stars and the reading place are kept in the signed-in Google account. The newest change wins.
-- The app only reads the manuscripts. It never changes them.
-
-## Chapter audio
-`voice-worker.js` makes speech in the browser with Kokoro; `audio.js` stores one MP3 per chapter in Drive and keeps track of what is out of date. Narrators and pronunciations live in the private notes file, not here.
+- `privacy.html`, `terms.html`: public pages
 
 ## Tests
-`tests/test_audio.py` runs the app against a pretend Google and a made-up book. Set `VOICE_CDN` to a `node_modules` folder holding kokoro-js, phonemizer, @breezystack/lamejs and @huggingface/transformers 3.5.1, and `VOICE_MODEL` to a folder with the Kokoro ONNX files.
 
-`topbar.css` is the top bar, menu and player, the same file as in ArtimistalUniversalReader: change both together. `edits.js` turns edits made in the app into Google Docs suggestions. `tests/test_edits.js` checks it with random edits (`node`), `tests/test_editing.py` checks the whole flow, `tests/test_offer.py` the narrator offer.
+Made-up text and a pretend Google (`tests/harness.py`). They need `pip install playwright`.
+
+- `node tests/test_edits.js`: thousands of random edits become suggestions and back
+- `tests/test_editing.py`: the whole editing flow, undo and redo, the menu
+- `tests/test_offer.py`: the one-time setup link
+- `tests/test_voices.py`: choosing voices. `TEST_FILES` is a folder holding `tone.mp3` (24 kHz mono, 64 kbps, no header)
+- `tests/test_audio.py`: slow, with the real voice. `VOICE_CDN` is a `node_modules` folder with kokoro-js, phonemizer, @breezystack/lamejs and @huggingface/transformers 3.5.1; `VOICE_MODEL` holds the Kokoro ONNX files
+
+## Releasing
+
+1. Run the tests that touch the change.
+2. Raise the number in `sw.js`, and add any new file to its list.
+3. If a shared file changed, copy it to the other reader and release that one too.
+4. Check that no book text or names are in the change, then push to `main`. It is live in a few minutes.
+5. Update the documents and the code copy in Drive, then the safety copy.

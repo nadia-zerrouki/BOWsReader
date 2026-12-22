@@ -655,23 +655,64 @@
     var t = planOf(lib.current).narrator.name + (A.has(lib.current) ? "" : " – no audio yet"); if (o.textContent !== t) o.textContent = t;
   }
   function notMade() { return "There is no natural audio for this chapter yet, so the device voice is reading. " + (phone ? "Make the audio on your laptop: press the logo there, then Book audio." : "To make it, press the logo, then Book audio."); }
+  // ---------- choosing voices ----------
+  // Picking a voice only tries it. It is used once the question is answered.
+  var trying = null, tester = new Audio();   // trying: {i: which narrator, id: which voice}
+  function whoIs(n) { var m = /\(([^()]*)\)\s*$/.exec(n.name); return m ? m[1] : "Voice"; }
+  function voiceOf(n) { return n.name.replace(/\s*\([^()]*\)\s*$/, ""); }
+  function voiceId(n) { var x = window.VOICES.filter(function (v) { return JSON.stringify([v.sound, v.speech, v.speed]) === JSON.stringify([n.sound, n.speech, n.speed]); })[0]; return x ? x.id : ""; }
+  function renderVoiceRows() {
+    var v = A.setup(notes), box = $("voiceRows"); box.textContent = "";
+    v.narrators.forEach(function (n, i) {
+      var row = document.createElement("div"), b = document.createElement("b"); row.className = "v-row"; b.textContent = whoIs(n); row.appendChild(b);
+      if (phone) { var t = document.createElement("span"); t.textContent = voiceOf(n); row.appendChild(t); box.appendChild(row); return; }
+      var sel = document.createElement("select"), hear = document.createElement("button"), groups = {}, id = voiceId(n); sel.setAttribute("aria-label", "Voice for " + whoIs(n));
+      if (!id) { var o = document.createElement("option"); o.value = ""; o.textContent = voiceOf(n); sel.appendChild(o); }
+      window.VOICES.forEach(function (x) { var g = groups[x.about], o = document.createElement("option"); if (!g) { g = groups[x.about] = document.createElement("optgroup"); g.label = x.about.replace("man", "men"); sel.appendChild(g); } o.value = x.id; o.textContent = x.name; g.appendChild(o); });
+      sel.value = trying && trying.i === i ? trying.id : id; sel.disabled = !!making;
+      sel.addEventListener("change", function () { trying = sel.value === id ? null : { i: i, id: sel.value }; renderAudio(); });
+      hear.className = "ghost"; hear.textContent = "Hear it"; hear.disabled = !!making; hear.setAttribute("aria-label", "Hear the voice for " + whoIs(n)); hear.addEventListener("click", function () { hearVoice(window.VOICES.filter(function (x) { return x.id === sel.value; })[0] || n, i); });
+      row.appendChild(sel); row.appendChild(hear); box.appendChild(row);
+    });
+    var x = trying && window.VOICES.filter(function (y) { return y.id === trying.id; })[0], ask = $("voiceAsk"); ask.hidden = !x || phone; if (!x) return;
+    var n = v.narrators[trying.i], mine = lib.order.filter(function (id) { return A.narratorOf(v, id, chapters[id].text) === trying.i; }), made = mine.filter(function (id) { return A.has(id); }).length, others = v.narrators.filter(function (y, i) { return i !== trying.i; }).map(whoIs), p = ask.querySelector("p"), b = document.createElement("b");
+    b.textContent = "Use " + x.name + " for " + whoIs(n) + "?"; p.textContent = ""; p.appendChild(b);
+    p.appendChild(document.createTextNode(" " + (made ? made + " of " + whoIs(n) + "’s " + mine.length + " chapters already " + (made === 1 ? "has" : "have") + " audio. That audio will be out of date until you press Update audio." : "None of " + whoIs(n) + "’s " + mine.length + " chapters has audio yet, so nothing has to be made again.") + (others.length ? " " + others.join(" and ") + "’s chapters stay as they are." : "")));
+    $("voiceUse").textContent = "Use " + x.name; $("voiceKeep").textContent = "Keep " + voiceOf(n);
+  }
+  async function hearVoice(voice, i) {
+    if (making) return; if (playing) pause(); var v = A.setup(notes), name = voiceOf(voice); making = { stop: false, all: false, only: "" }; renderAudio(); progress("Getting " + name + " ready…");
+    // A line from one of this narrator's own chapters, the open one if it is theirs.
+    var id = A.narratorOf(v, lib.current, cur().text) === i ? lib.current : lib.order.filter(function (x) { return A.narratorOf(v, x, chapters[x].text) === i; })[0];
+    var line = id && sentencesOfText(chapters[id].text).filter(function (s) { return s.length > 60 && s.length < 220; })[0];
+    try {
+      var url = await A.sample(voice, line || "The morning light came slowly over the hill, and nobody spoke.", v.names, function (m) { if (m.type === "loading") progress("Downloading the voice, once only: " + mb(m.done) + " of " + mb(m.total), m.done / m.total); else if (m.type === "ready") { lsSet("voiceHere", true); progress(name + " is preparing a line from your book…"); } });
+      if (url) { tester.src = url; await tester.play(); progress(name + " is reading a line from your book."); } else progress("");
+    } catch (e) { progress("The sample could not be made: " + e.message); }
+    making = null; renderAudio();
+  }
+  function useVoice() {
+    if (making || !trying) return; var v = JSON.parse(JSON.stringify(A.setup(notes))), n = v.narrators[trying.i], x = window.VOICES.filter(function (y) { return y.id === trying.id; })[0], who = whoIs(n), was = playing; if (playing) pause();
+    v.narrators[trying.i] = { name: x.name + (who === "Voice" ? "" : " (" + who + ")"), sound: x.sound, speech: x.speech, speed: x.speed }; if (x.british) v.narrators[trying.i].british = true;
+    notes.voice = v; notes.voiceAt = Date.now(); trying = null; linked = null; heldAt = -1; saveNotes(); renderAudio(); setStatus((who === "Voice" ? "The voice is" : who + "’s voice is") + " now " + x.name + "."); if (was) play();
+  }
   function renderAudio() {
     if (!lib.order.length) return;
-    nameVoice();
+    nameVoice(); renderVoiceRows();
     var o = states(), st = A.state(cur(), planOf(lib.current).h), v = A.setup(notes);
     $("audioTag").textContent = st === "old" ? "Audio out of date" : ""; ["audioBtn", "logoBtn"].forEach(function (k) { $(k).classList.toggle("due", o.old.length > 0); }); $("logoBtn").title = o.old.length ? "Menu. Some audio is out of date" : "Menu";
     $("audioSum").textContent = o.old.length + o.none.length === 0 ? "Every chapter has audio, and all of it is up to date."
       : [o.old.length ? count(o.old.length, "chapter") + (o.old.length === 1 ? " is" : " are") + " out of date" : "", o.none.length ? count(o.none.length, "chapter") + (o.none.length === 1 ? " has" : " have") + " no audio yet" : ""].filter(Boolean).join(", ") + ".";
     var list = $("audioOld"); list.textContent = o.old.length ? "Out of date: " + o.old.slice(0, 8).map(function (id) { return chapters[id].title; }).join("; ") + (o.old.length > 8 ? "; and " + (o.old.length - 8) + " more" : "") + "." : "";
-    $("audioMake").hidden = phone; $("audioPhone").hidden = !phone || o.old.length + o.none.length === 0;
+    $("audioMake").hidden = phone; $("audioPhone").hidden = !phone; $("narratorRow").hidden = phone;
     $("audioAll").hidden = $("audioOne").hidden = !!making; $("audioStop").hidden = !making;
-    $("audioAll").disabled = !(o.old.length + o.none.length); $("audioOne").disabled = st === "ok";
+    $("audioAll").disabled = !!trying || !(o.old.length + o.none.length); $("audioOne").disabled = !!trying || st === "ok";
     $("audioProg").hidden = !making && !$("audioProgText").textContent;
     $("audioFirst").hidden = lsGet("voiceHere", false) || !!making;
     $("audioKeep").hidden = !o.missing.length || !!saving; $("audioKeep").textContent = "Keep all audio on this device (" + mb(o.bytes) + ")";
     var sel = $("narrator"), pick = v.pick[lib.current]; sel.textContent = "";
     function add(val, t) { var x = document.createElement("option"); x.value = val; x.textContent = t; sel.appendChild(x); }
-    add("", "Automatic (" + planOf(lib.current).narrator.name + ")"); v.narrators.forEach(function (n, i) { add(i, n.name); }); sel.value = pick === undefined ? "" : String(pick);
+    add("", whoIs(v.narrators[A.narratorOf(Object.assign({}, v, { pick: {} }), lib.current, cur().text)]) + " (automatic)"); v.narrators.forEach(function (n, i) { add(i, whoIs(n)); }); sel.value = pick === undefined ? "" : String(pick);
   }
   function progress(t, part) { $("audioProgText").textContent = t; $("audioBar").value = part || 0; $("audioProg").hidden = !t; }
   function wake(on) {
@@ -1093,6 +1134,7 @@
   $("audioOne").addEventListener("click", function () { makeAudio(lib.current); });
   $("audioStop").addEventListener("click", function () { if (!making) return; making.stop = true; progress("Stopping…"); if (lsGet("voiceHere", false)) A.stop(); else A.halt(); });
   $("audioKeep").addEventListener("click", keepAll);
+  $("voiceUse").addEventListener("click", useVoice); $("voiceKeep").addEventListener("click", function () { trying = null; renderAudio(); });
   $("narrator").addEventListener("change", function () {
     var v = JSON.parse(JSON.stringify(A.setup(notes))); if (this.value === "") delete v.pick[lib.current]; else v.pick[lib.current] = +this.value;
     notes.voice = v; notes.voiceAt = Date.now(); saveNotes(); linked = null; renderAudio();

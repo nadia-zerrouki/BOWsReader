@@ -7,7 +7,7 @@ ONE = ['The lamp was lit before noon. Nobody asked why.', '“No!” he said. �
 TWO = ['Kellan.', 'I carried the bread up the hill, slowly.', 'The door was open.']
 BOOK = [('Opening', ['A short beginning.']), ('Chapter 1A – Lamps & Gates (31)', ONE), ('Chapter 2 – The Hill (15)', TWO)]
 G = Google({'d1': doc('Manuscript - Book 1 - Test', BOOK)}, os.environ['VOICE_CDN'], os.environ['VOICE_MODEL'])
-VOICE = {'narrators': [{'name': 'Heart', 'sound': {'af_heart': 1}, 'speech': {'af_heart': 1}, 'speed': 1}, {'name': 'Mixed', 'sound': {'am_michael': .7, 'am_fenrir': .3}, 'speech': {'am_fenrir': 1}, 'speed': .97}],
+VOICE = {'narrators': [{'name': 'Heart (Mara)', 'sound': {'af_heart': 1}, 'speech': {'af_heart': 1}, 'speed': 1}, {'name': 'Mixed (Kellan)', 'sound': {'am_michael': .7, 'am_fenrir': .3}, 'speech': {'am_fenrir': 1}, 'speed': .97}],
          'openers': {'Kellan.': 1}, 'pick': {}, 'names': {'Zorvane': 'zɔːɹvˈeɪn'}}
 LINK = '#voice=' + base64.urlsafe_b64encode(json.dumps(VOICE).encode()).decode().rstrip('=')
 bad = []
@@ -29,14 +29,14 @@ with sync_playwright() as p:
         g.on('pageerror', lambda e: check('no page errors', False, str(e))); g.on('console', lambda m: m.type == 'error' and print('   console:', m.text[:160])); return c, g
     c, g = device(); g.goto(URL + LINK); g.click('#setupBtn'); until(g, "setupTitle.textContent.includes('Choose')"); g.click('#setupBtn'); g.wait_for_selector('.s')
     g.wait_for_selector('#offer .primary'); print('    ', g.inner_text('#offer')); g.click('#offer .primary')
-    g.select_option('#chapterSel', index=1); g.click('#logoBtn'); g.click('#audioBtn'); check('three chapters to do', '3 chapters have no audio' in g.inner_text('#audioSum')); g.screenshot(path='/tmp/panel1.png')
+    g.select_option('#chapterSel', index=1); check('three chapters to do', '3 chapters have no audio' in g.inner_text('#audioSum')); g.screenshot(path='/tmp/panel1.png')
     done = "!audioAll.hidden && /done|topped|Nothing/.test(audioProgText.textContent)"
     g.click('#audioAll'); until(g, done, timeout=600000); print('    ', g.inner_text('#audioProgText'), G.log); g.screenshot(path='/tmp/panel2.png')
     names = sorted(f['name'] for f in G.files.values()); check('file names', names == ['Audio - Book 1', 'Audio - Book 1 - Chapter 00 - Opening.mp3', 'Audio - Book 1 - Chapter 01 - Lamps and Gates.mp3', 'Audio - Book 1 - Chapter 02 - The Hill.mp3', 'Audio - Books Of The Wills'], names)
     ids = {f['name']: k for k, f in G.files.items()}; one = ids['Audio - Book 1 - Chapter 01 - Lamps and Gates.mp3']
     for k, f in G.files.items():
         if 'data' in f: open('/tmp/%s.mp3' % k, 'wb').write(f['data'])
-    check('narrators', [G.app['audio.json']['ch'][k]['k'] for k in sorted(G.app['audio.json']['ch'])] is not None and g.evaluate("(()=>{chapterSel.selectedIndex=2;chapterSel.dispatchEvent(new Event('change'));return narrator.options[0].textContent})()") == 'Automatic (Mixed)')
+    check('narrators', [G.app['audio.json']['ch'][k]['k'] for k in sorted(G.app['audio.json']['ch'])] is not None and g.evaluate("(()=>{chapterSel.selectedIndex=2;chapterSel.dispatchEvent(new Event('change'));return narrator.options[0].textContent})()") == 'Kellan (automatic)')
     # playing: the highlight must match the sentence list inside the file at every moment
     g.select_option('#chapterSel', index=1)
     def follow(g, sec): return g.evaluate("""async sec=>{const seen=[];const end=Date.now()+sec*1000;while(Date.now()<end){const c=[...document.querySelectorAll('.s.cur')].map(e=>e.textContent.trim()).join(' ');if(seen.at(-1)!==c)seen.push(c);await new Promise(r=>setTimeout(r,40))}return seen}""", sec)
