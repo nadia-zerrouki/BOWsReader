@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BOWsReader</title>
+<title>BOWsReader - read and listen to your own documents</title>
+<meta name="description" content="BOWsReader opens the Google Docs you choose, shows them as chapters and reads them aloud. It can open only the files you pick.">
 <meta name="google-site-verification" content="vC3DO0j4-AgYH2mjlq1HX0qzrQ2Ujcnl3Bjs15_gHUk">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="theme-color" content="#0c1030">
@@ -15,6 +16,7 @@
 <link rel="stylesheet" href="topbar.css">
 </head>
 <body>
+<noscript>BOWsReader opens the Google Docs you choose, shows them as chapters and reads them aloud. It needs JavaScript to run. <a href="privacy.html">Privacy</a> <a href="terms.html">Terms</a> <a href="contact.html">Contact</a></noscript>
 <div id="sky" aria-hidden="true"><i class="comet" style="left:8%;top:42%;--d:34s;--w:3s"></i><i class="comet" style="left:46%;top:30%;--d:41s;--w:17s"></i><i class="comet" style="left:20%;top:88%;--d:47s;--w:29s"></i><i class="comet" style="left:64%;top:78%;--d:38s;--w:9s"></i></div>
 <div class="wrap">
   <div class="topbar">
@@ -29,6 +31,7 @@
         <hr>
         <a role="menuitem" href="privacy.html" target="_blank" rel="noopener">Privacy</a>
         <a role="menuitem" href="terms.html" target="_blank" rel="noopener">Terms</a>
+        <a role="menuitem" href="contact.html" target="_blank" rel="noopener">Contact</a>
         <hr>
         <button role="menuitem" id="forgetBtn">Clear device</button>
       </div>
@@ -87,13 +90,31 @@
   </div>
 
   <main id="setup" hidden>
+    <div class="front" id="frontTop" hidden>
+      <img src="icon-512.png" alt="">
+      <h1>BOWsReader</h1>
+      <p class="lead">Read and listen to your own documents, chapter by chapter. BOWsReader opens the Google Docs you choose and reads them aloud, on your phone or computer.</p>
+    </div>
     <div class="card">
       <h2 id="setupTitle"></h2>
       <p id="setupText"></p>
       <button class="primary" id="setupBtn"></button>
       <p><button class="ghost" id="otherBtn" hidden>Use the other file window</button></p>
-      <p class="hint">BOWsReader shows and reads aloud documents you choose from Google Drive. <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a></p>
     </div>
+    <div class="facts" id="frontFacts" hidden>
+      <section><h2>What it does</h2><ul>
+        <li>Shows each document as chapters, and works offline</li>
+        <li>Reads aloud and highlights each sentence as it goes</li>
+        <li>Keeps your bookmarks and your place on every device</li>
+        <li>Adds your edits to the document as suggestions</li></ul></section>
+      <section><h2>Why it asks for Google</h2>
+        <p>Your documents are in Google Drive, so the app needs your permission to open them. You sign in on Google's own page. BOWsReader never sees your password.</p></section>
+      <section><h2>What it can and cannot see</h2>
+        <p>It can open only the files you pick, and the files it makes itself. It cannot see the rest of your Drive. Nothing is sent to us, sold or used for advertising.</p></section>
+      <section><h2>Who makes it</h2>
+        <p>BOWsReader is a free, independent app, made and run from Australia by the author who uses it. It is not made or approved by Google.</p></section>
+    </div>
+    <p class="foot"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><a href="contact.html">Contact</a></p>
   </main>
 
   <main id="book">

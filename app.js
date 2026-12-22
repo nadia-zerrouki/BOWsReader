@@ -1077,16 +1077,20 @@
   }
 
   // ---------- first visit ----------
+  // The front page explains the app. It is for people who have not signed in; everyone else goes straight on.
+  function front(on) { $("frontTop").hidden = $("frontFacts").hidden = !on; }
   function working() {
+    front(false);
     document.body.classList.add("setup"); $("book").hidden = true; $("setup").hidden = false;
     $("setupTitle").textContent = "Loading your books"; $("setupText").textContent = "The first time takes a few seconds."; $("setupBtn").hidden = $("otherBtn").hidden = true;
   }
   function setup(problem) {
     document.body.classList.add("setup"); $("book").hidden = true; $("setup").hidden = false;
     var t = $("setupTitle"), p = $("setupText"), b = $("setupBtn"); b.hidden = false;
-    $("otherBtn").hidden = !G.ready() || !G.signedIn();
+    var visitor = !G.ready() || !G.signedIn(); front(visitor);
+    $("otherBtn").hidden = visitor;
     if (!G.ready()) { t.textContent = "Almost ready"; p.textContent = "The Google connection has not been set up yet."; b.hidden = true; }
-    else if (!G.signedIn()) { t.textContent = "Welcome"; p.textContent = problem || "Sign in with the Google account that holds the manuscripts."; b.textContent = "Sign in with Google"; b.onclick = function () { G.signIn(false); }; }
+    else if (!G.signedIn()) { t.textContent = problem ? "Please try again" : ""; p.textContent = problem || "To start, sign in with the Google account that holds your documents."; b.textContent = "Sign in with Google"; b.onclick = function () { G.signIn(false); }; }
     else if (problem) { t.textContent = "Something went wrong"; p.textContent = problem; b.textContent = "Choose manuscripts"; b.onclick = G.choosePage; }
     else { t.textContent = "Choose your manuscripts"; p.textContent = "Pick both books on the Google page that opens. The app can open only the files you pick there."; b.textContent = "Choose manuscripts"; b.onclick = G.choosePage; }
   }

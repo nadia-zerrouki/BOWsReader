@@ -62,10 +62,10 @@ with sync_playwright() as p:
     while not g.is_disabled('#undoBtn'): g.click('#undoBtn')
     n = len(D.ids()); g.click('#saveEditBtn'); g.wait_for_timeout(500); check('undone edits send nothing', status(g) == 'There was nothing to save.' and len(D.ids()) == n, status(g)); check('icons back', not g.is_disabled('#addBmBtn'))
     # the menu under the logo
-    g.click('#logoBtn'); check('menu order', g.evaluate("[...logoMenu.children].filter(e=>e.textContent&&e.offsetHeight).map(e=>e.textContent.replace(/ (Synced|Changes|Not).*/,'')).join()") == 'Sync,Book audio,Choose books,Privacy,Terms,Clear device')
-    for name in ('Privacy', 'Terms'):
+    g.click('#logoBtn'); check('menu order', g.evaluate("[...logoMenu.children].filter(e=>e.textContent&&e.offsetHeight).map(e=>e.textContent.replace(/ (Synced|Changes|Not).*/,'')).join()") == 'Sync,Book audio,Choose books,Privacy,Terms,Contact,Clear device')
+    for name in ('Privacy', 'Terms', 'Contact'):
         with c.expect_page() as new: g.click('#logoMenu >> text=' + name)
-        q = new.value; q.wait_for_load_state(); check(name + ' opens', name.lower() in q.url and 'BOWsReader' in q.inner_text('h1'), q.url); q.close(); g.click('#logoBtn')
+        q = new.value; q.wait_for_load_state(); check(name + ' opens', name.lower() in q.url and 'BOWsReader' in q.inner_text('.brand'), q.url); q.close(); g.click('#logoBtn')
     g.click('text=Clear device'); check('clear asks again', g.is_visible('text=Press again to clear')); g.keyboard.press('Escape'); g.click('#logoBtn'); g.click('#audioBtn'); check('audio panel opens', g.is_visible('#audioPanel') and not g.is_visible('#logoMenu')); g.click('#audioClose'); check('and closes', not g.is_visible('#audioPanel'))
     # the same paragraph three times: accepting or declining one is reported rightly and leaves the others alone
     D2 = Paper('Manuscript - Book 1 - Test', [('Chapter 1 – Twins', ['I nodded.', 'He left.', 'I nodded.', 'She left.', 'I nodded.'])]); G.docs = {'b1': D2}; G.app.clear(); c9, z = device(); start(z, True)

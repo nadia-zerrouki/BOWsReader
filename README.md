@@ -15,7 +15,7 @@ No book text, character names, document IDs or audio are stored in this reposito
 - `google.js`: Google sign-in, file chooser, Docs and Drive
 - `config.js`: Google client ID, API key and project number. Public by design; the key only works from this site
 - `sw.js`, `manifest.webmanifest`, icons: make it installable and available offline
-- `privacy.html`, `terms.html`: public pages
+- `privacy.html`, `terms.html`, `contact.html`, `pages.css`: the public pages. `pages.css` is the same file as in ArtimistalUniversalReader
 
 ## How it works
 
@@ -38,8 +38,11 @@ Made-up text and a pretend Google (`tests/harness.py`). They need `pip install p
 
 ## Releasing
 
-1. Run the tests that touch the change.
-2. Raise the number in `sw.js`, and add any new file to its list.
-3. If a shared file changed, copy it to the other reader and release that one too.
-4. Check that no book text or names are in the change, then push to `main`. It is live in a few minutes.
-5. Update the documents and the code copy in Drive, then the safety copy.
+Before the first release on any web address, and whenever sign-in, public pages or the address change, go through "Guide - App Building - Trust and Release Checklist" in Drive. Reason: on 23 December 2026 Google marked BOWsReader as deceptive one day after it went live.
+
+1. Run `RELEASE=1 python3 tests/test_pages.py`. It fails while the contact address or date is missing from the public pages.
+2. Run the tests that touch the change.
+3. Raise the number in `sw.js`, and add any new file to its list.
+4. If a shared file changed, copy it to the other reader and release that one too.
+5. Check that no book text or names are in the change, then push to `main`. It is live in a few minutes.
+6. Update the documents and the code copy in Drive, then the safety copy.
