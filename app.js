@@ -261,9 +261,10 @@
   function renderVoices() {
     var sel = $("voiceSel"); sel.innerHTML = "";
     var own = document.createElement("option"); own.value = ""; own.textContent = "Chapter audio"; sel.appendChild(own);
-    webVoices.forEach(function (v) { var o = document.createElement("option"); o.value = v.name; o.textContent = v.name; sel.appendChild(o); });
+    var group = document.createElement("optgroup"); group.label = "Voices on this device"; if (webVoices.length) sel.appendChild(group);
+    webVoices.forEach(function (v) { var o = document.createElement("option"); o.value = v.name; o.textContent = v.name; group.appendChild(o); });
     if (!webVoices.length) { var o = document.createElement("option"); o.textContent = synth ? "Loading voices…" : "No voices on this device"; sel.appendChild(o); }
-    var v = webVoice(); sel.value = lsGet("useDevice", false) && v ? v.name : "";
+    var v = webVoice(); sel.value = lsGet("useDevice", false) && v ? v.name : ""; nameVoice();
   }
   // Best device voice: Australian, then British, then American English; voices stored on the device first.
   function bestWeb() {
@@ -398,6 +399,7 @@
     var f = A.ready(lib.current);
     if (heldAt === idx && useFile() && f && playerSrc === f.url) { stopAll(); mode = "file"; playing = true; heldAt = -1; setRate(); setIcon(); player.play().catch(function () { fileSpeak(idx); }); return; }
     stopAll(); webMiss = 0; playing = true; setIcon(); startAt(idx);
+    if (!A.has(lib.current) && !lsGet("useDevice", false)) setStatus(notMade());
   }
   function pause() { var h = mode === "file" ? idx : -1; playing = false; stopAll(); setIcon(); applyWaiting(); heldAt = h; }
   function stop() { pause(); }
@@ -631,7 +633,7 @@
   }
 
   // ---------- making audio, on a computer ----------
-  var making = null, phone = !!(window.matchMedia && matchMedia("(hover: none) and (pointer: coarse)").matches), saving = null, lockOn = null;
+  var making = null, phone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || !!(window.matchMedia && matchMedia("(hover: none) and (pointer: coarse)").matches), saving = null, lockOn = null;
   function flag(k, v) { try { if (v === undefined) return sessionStorage.getItem("bows:" + k); v === null ? sessionStorage.removeItem("bows:" + k) : sessionStorage.setItem("bows:" + k, v); } catch (e) { return null; } }
   function states() {
     var o = { old: [], none: [], ok: [], bytes: 0, missing: [] };
@@ -644,8 +646,15 @@
   function mb(n) { return n > 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(n / 1e6)) + " MB"; }
   function count(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
   function span(min) { return min < 1.5 ? "about a minute" : min < 90 ? "about " + Math.round(min) + " minutes" : "about " + Math.round(min / 60) + " hours"; }
+  // The first voice in the bottom list is this chapter's narrator, and says so when its audio does not exist yet.
+  function nameVoice() {
+    var o = $("voiceSel").options[0]; if (!o || !lib.order.length || !cur()) return;
+    var t = planOf(lib.current).narrator.name + (A.has(lib.current) ? "" : " – audio not made yet"); if (o.textContent !== t) o.textContent = t;
+  }
+  function notMade() { return "There is no natural audio for this chapter yet, so the device voice is reading. " + (phone ? "Make the audio on your laptop: press the headphones button there." : "Press the headphones button to make it."); }
   function renderAudio() {
     if (!lib.order.length) return;
+    nameVoice();
     var o = states(), st = A.state(cur(), planOf(lib.current).h), v = A.setup(notes);
     $("audioTag").textContent = st === "old" ? "Audio out of date" : ""; $("audioBtn").classList.toggle("due", o.old.length > 0);
     $("audioSum").textContent = o.old.length + o.none.length === 0 ? "Every chapter has audio, and all of it is up to date."
@@ -728,12 +737,15 @@
   }
   function offerVoice() {
     var o = readVoice(); if (!o || !lib.order.length) return false;
+    var mine = A.setup(notes), key = function (x) { return JSON.stringify([x.narrators, x.openers, Object.keys(x.names).sort().map(function (k) { return [k, x.names[k]]; })]); };
+    function explainNext() { $("audioPanel").classList.add("on"); $("audioBtn").classList.add("on"); $("audioBtn").setAttribute("aria-expanded", "true"); renderAudio(); }
+    if (notes.voice && key(mine) === key(o)) { lsSet("offer", ""); closeOffer(); setStatus("Your narrators are already saved."); explainNext(); return false; }
     var n = $("offer"), yes = document.createElement("button"), no = document.createElement("button"); n.textContent = ""; n.classList.add("on");
     n.appendChild(document.createTextNode("Use the narrators " + o.narrators.map(function (x) { return x.name; }).join(" and ") + ", with " + count(Object.keys(o.names).length, "name pronunciation") + "? "));
     yes.className = "primary"; yes.textContent = "Use them"; no.className = "ghost"; no.textContent = "Not now"; n.appendChild(yes); n.appendChild(document.createTextNode(" ")); n.appendChild(no);
     no.addEventListener("click", function () { lsSet("offer", ""); closeOffer(); offerBring(); });
     yes.addEventListener("click", function () {
-      o.pick = Object.assign({}, o.pick, notes.voice && notes.voice.pick); notes.voice = o; notes.voiceAt = Date.now(); saveNotes(); lsSet("offer", ""); closeOffer(); setStatus("The narrators and pronunciations are saved."); renderAudio(); offerBring();
+      o.pick = Object.assign({}, o.pick, notes.voice && notes.voice.pick); notes.voice = o; notes.voiceAt = Date.now(); saveNotes(); lsSet("offer", ""); closeOffer(); setStatus("Your narrators are saved."); explainNext(); offerBring();
     });
     return true;
   }
@@ -880,7 +892,7 @@
   }, function () { setup("This browser is blocking storage, so the books cannot be kept on this device."); }).then(function () {
     var wantPick = false; try { wantPick = sessionStorage.getItem("bows:pick") === "1"; sessionStorage.removeItem("bows:pick"); } catch (e) {}
     if (G.signedIn()) { if (wantPick) chooseHere(); else if (answer !== "not-picked") { sync().then(function () { offers(); var m = flag("making"); flag("making", null); if (m && lib.order.length) { $("audioPanel").classList.add("on"); $("audioBtn").classList.add("on"); makeAudio(m === "all" ? "" : m); } }); return; } }
-    else if (G.canTrySilent()) G.signIn(true);
+    else if (G.canTrySilent()) { G.signIn(true); return; }
     else if (books.length && navigator.onLine && G.ready()) setStatus("Press the sync button to check for new text.");
     if (flag("making") && !G.canTrySilent()) { flag("making", null); showNotice("The audio paused because Google needs you to sign in again. Press Update audio to carry on."); }
     offers();
