@@ -75,7 +75,7 @@ window.Store = (function () {
   // The most recent change wins, separately for each chapter's place, bookmarks and star.
   function merge(a, b) {
     var o = JSON.parse(JSON.stringify(a || blank())); b = b || blank();
-    [["docs", "docsAt"], ["current", "currentAt"], ["rate", "rateAt"], ["voice", "voiceAt"]].forEach(function (p) {
+    [["docs", "docsAt"], ["current", "currentAt"], ["rate", "rateAt"], ["voice", "voiceAt"], ["settled", "settledAt"]].forEach(function (p) {
       if (newer(o, b, p[1])) { o[p[0]] = b[p[0]]; o[p[1]] = b[p[1]]; }
     });
     Object.keys(b.ch || {}).forEach(function (id) {

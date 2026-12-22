@@ -132,7 +132,7 @@
     });
     idx = Math.max(0, Math.min(c.idx || 0, sentences.length - 1));
     if (c.over) c.over.marks.forEach(function (k) { if (reader.children[k]) reader.children[k].classList.add("ed"); });
-    paintBookmarks(); renderBmPanel(); mark(idx, false, true); refreshFind(); renderEdits(); renderAudio(); readyAudio();
+    paintBookmarks(); renderBmPanel(); mark(idx, false, true); refreshFind(); renderEdits(); renderSettled(); renderAudio(); readyAudio();
   }
   function paintBookmarks() {
     var on = {}; cur().bookmarks.forEach(function (b) { if (!b.lost) on[b.i] = true; });
@@ -885,7 +885,7 @@
   }
   // Clears edits that were accepted or refused in the Google Doc.
   function settle() {
-    var docs = {}, told = { yes: 0, no: 0, other: 0 }, change = false;
+    var news = [], docs = {}, told = { yes: 0, no: 0, other: 0 }, change = false;
     lib.order.forEach(function (id) {
       var c = chapters[id], n = notes.ch[id] || {}; if (!c.over) return;
       n.ed.forEach(function (e, k) { var b = books.filter(function (x) { return x.docId === c.docId; })[0]; (docs[c.docId] || (docs[c.docId] = { rev: b.rev, list: [], ask: false })).list.push({ id: id, e: e, st: c.over.state[k] }); if (e.sg && e.sg.length && c.over.state[k] !== "done" && e.rv !== b.rev) docs[c.docId].ask = true; });
@@ -898,11 +898,32 @@
           if (x.st !== "done" && !gone) { if (o && x.e.sg) x.e.rv = o.rev; return; }
           var n = note(x.id); n.ed = n.ed.filter(function (y) { return y !== x.e; }); n.edAt = Date.now(); change = true;
           told[x.st === "done" ? "yes" : x.st === "on" ? "no" : "other"]++;
+          news.push({ k: x.st === "done" ? "yes" : x.st === "on" ? "no" : "other", t: chapters[x.id].title, s: said(x.e) });
         });
       });
     }, Promise.resolve()).catch(function () {}).then(function () {
-      if (!change) return; saveNotes(); show();
-      setStatus([told.yes ? count(told.yes, "edit") + " accepted" : "", told.no ? count(told.no, "edit") + " refused" : "", told.other ? count(told.other, "edit") + " settled with different wording" : ""].filter(Boolean).join(", ") + " in the Google Doc.");
+      if (!change) return; notes.settled = news.concat(notes.settled || []).slice(0, 50); notes.settledAt = Date.now(); saveNotes(); show(); renderSettled();
+      setStatus([told.yes ? count(told.yes, "edit") + " accepted" : "", told.no ? count(told.no, "edit") + " declined" : "", told.other ? count(told.other, "edit") + " settled with different wording" : ""].filter(Boolean).join(", ") + " in the Google Doc.");
+    });
+  }
+  // The changed words of an edit, with a little of what surrounds them.
+  function said(e) {
+    var a = e.o.join(" ").replace(/\*/g, "").split(/\s+/), b = e.n.join(" ").replace(/\*/g, "").split(/\s+/).filter(Boolean), i = 0, j = 0;
+    if (!b.length) return { del: a.slice(0, 25).join(" ") + (a.length > 25 ? "…" : "") };
+    while (i < b.length && i < a.length && a[i] === b[i]) i++;
+    while (j < b.length - i && j < a.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+    var from = Math.max(0, i - 5), to = Math.min(b.length, b.length - j + 5), end = Math.min(to, from + 40);
+    return { new: (from ? "…" : "") + b.slice(from, end).join(" ") + (end < b.length ? "…" : "") };
+  }
+  // What became of each edit stays on screen, on every device, until it is closed.
+  function renderSettled() {
+    var box = $("settled"), list = notes.settled || []; box.hidden = !list.length; box.textContent = ""; if (!list.length) return;
+    var head = document.createElement("div"), b = document.createElement("b"), x = document.createElement("button"); head.className = "phead"; b.textContent = count(list.length, "edit") + " settled in the Google Doc";
+    x.className = "ibtn"; x.title = "Close"; x.setAttribute("aria-label", "Close this message"); x.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    x.addEventListener("click", function () { notes.settled = []; notes.settledAt = Date.now(); saveNotes(); renderSettled(); }); head.appendChild(b); head.appendChild(x); box.appendChild(head);
+    list.forEach(function (n) {
+      var row = document.createElement("div"), k = document.createElement("span"), t = document.createElement("div"), w = document.createElement(n.s.del ? "s" : "span"); row.className = "set-row"; k.className = "set-" + n.k;
+      k.textContent = n.k === "yes" ? "Accepted" : n.k === "no" ? "Declined" : "Changed there"; t.className = "hint"; t.textContent = n.t; w.className = "ed-text"; w.textContent = n.s.del || n.s.new; t.insertBefore(k, t.firstChild); row.appendChild(t); row.appendChild(w); box.appendChild(row);
     });
   }
   function renderEdits() {

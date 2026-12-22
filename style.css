@@ -221,3 +221,10 @@ body.setup .row1 select, body.setup #starBtn, body.setup .row2, body.setup .bar,
 .hidden { display: none !important; }
 .phead { display: flex; align-items: center; justify-content: space-between; margin: -4px 0 8px; }
 #logoBtn:disabled { opacity: .45; cursor: default; }
+#settled { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 8px; font-size: 14px; max-height: 40vh; overflow: auto; }
+.set-row { border-top: 1px solid var(--line); padding: 8px 0; }
+.set-row .hint { margin: 0 0 3px; }
+.set-row .hint span { display: inline-block; margin-right: 8px; padding: 1px 9px; border-radius: 999px; font-weight: 600; font-size: 12px; background: var(--sec); color: var(--ink); }
+.set-row .set-yes { background: #cfe8d4 !important; color: #17401f !important; }
+.set-row .set-no { background: #f6d5cc !important; color: #6b2413 !important; }
+body.setup #settled, body.editing #settled { display: none; }
