@@ -20,3 +20,9 @@ No book text is stored in this repository.
 - Each Heading 1 in a manuscript starts a chapter. The book number comes from the document's name ("Book 1", "Book 2").
 - Bookmarks, stars and the reading place are kept in the signed-in Google account. The newest change wins.
 - The app only reads the manuscripts. It never changes them.
+
+## Chapter audio
+`voice-worker.js` makes speech in the browser with Kokoro; `audio.js` stores one MP3 per chapter in Drive and keeps track of what is out of date. Narrators and pronunciations live in the private notes file, not here.
+
+## Tests
+`tests/test_audio.py` runs the app against a pretend Google and a made-up book. Set `VOICE_CDN` to a `node_modules` folder holding kokoro-js, phonemizer, @breezystack/lamejs and @huggingface/transformers 3.5.1, and `VOICE_MODEL` to a folder with the Kokoro ONNX files.

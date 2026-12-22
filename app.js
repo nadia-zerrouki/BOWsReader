@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var S = window.Store, G = window.Google;
+  var S = window.Store, G = window.Google, A = window.ChapterAudio;
 
   // ---------- state ----------
   var books = [];          // [{docId, rev, book, label, chapters:[{id,title,num,text}]}]
@@ -47,6 +47,11 @@
     (text || "").split(/\n+/).forEach(function (p) { p = p.trim(); if (p) splitSentences(p).forEach(function (s) { out.push(s.replace(/\*/g, "").trim()); }); });
     return out;
   }
+  // The same sentences the page shows, with their paragraph numbers.
+  function linesOf(text) {
+    var out = []; text.split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean).forEach(function (p, pi) { splitSentences(p).forEach(function (s) { out.push({ text: s.replace(/\*/g, "").trim(), p: pi }); }); });
+    return out;
+  }
   // Finds a remembered sentence again after the text has changed: same place, then same words, then same beginning.
   function locate(arr, i, s, fallback) {
     if (!s) return i < arr.length ? i : fallback;
@@ -73,7 +78,7 @@
           var i = locate(list(), k.i, k.s, -1);
           return { i: i < 0 ? Math.min(k.i, Math.max(list().length - 1, 0)) : i, s: k.s, label: k.label, lost: i < 0 };
         });
-        next[c.id] = { title: c.title, text: c.text, label: b.label, idx: at, bookmarks: bm, approved: !!n.star };
+        next[c.id] = { id: c.id, book: b.book, num: c.num, title: c.title, text: c.text, label: b.label, idx: at, bookmarks: bm, approved: !!n.star };
         lib.order.push(c.id);
       });
     });
@@ -103,7 +108,7 @@
   }
   function build() {
     var c = cur(), reader = $("reader"); reader.innerHTML = ""; paintStar();
-    sentences = []; paraStart = []; curRange = null;
+    sentences = []; paraStart = []; curRange = null; linked = null;
     c.text.split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean).forEach(function (p, pi) {
       var el = document.createElement("p"); paraStart.push(sentences.length);
       splitSentences(p).forEach(function (s) {
@@ -124,7 +129,7 @@
       reader.appendChild(el);
     });
     idx = Math.max(0, Math.min(c.idx || 0, sentences.length - 1));
-    paintBookmarks(); renderBmPanel(); mark(idx, false, true); refreshFind();
+    paintBookmarks(); renderBmPanel(); mark(idx, false, true); refreshFind(); renderAudio(); readyAudio();
   }
   function paintBookmarks() {
     var on = {}; cur().bookmarks.forEach(function (b) { if (!b.lost) on[b.i] = true; });
@@ -220,10 +225,10 @@
   }
   function syncMedia() {
     var on = playing && !paused;
-    var a = on ? getSilent() : silent;
+    var a = on && mode !== "file" ? getSilent() : silent;
     if (a) {
-      if (on && a.paused) a.play().catch(function () {});
-      else if (!on && !a.paused) a.pause();
+      if (on && mode !== "file" && a.paused) a.play().catch(function () {});
+      else if ((!on || mode === "file") && !a.paused) a.pause();
     }
     var ms = navigator.mediaSession; if (!ms) return;
     try {
@@ -255,9 +260,10 @@
   function webVoice() { return findWeb(lsGet("voice", "")) || bestWeb(); }
   function renderVoices() {
     var sel = $("voiceSel"); sel.innerHTML = "";
+    var own = document.createElement("option"); own.value = ""; own.textContent = "Chapter audio"; sel.appendChild(own);
     webVoices.forEach(function (v) { var o = document.createElement("option"); o.value = v.name; o.textContent = v.name; sel.appendChild(o); });
     if (!webVoices.length) { var o = document.createElement("option"); o.textContent = synth ? "Loading voices…" : "No voices on this device"; sel.appendChild(o); }
-    var v = webVoice(); if (v) sel.value = v.name;
+    var v = webVoice(); sel.value = lsGet("useDevice", false) && v ? v.name : "";
   }
   // Best device voice: Australian, then British, then American English; voices stored on the device first.
   function bestWeb() {
@@ -319,18 +325,86 @@
     setTimeout(function () { if (my === token && playing && !paused) synth.speak(u); }, 60);
   }
 
-  // ---------- transport ----------
-  function stopAll() { token++; if (synth) synth.cancel(); }
-  function play() {
-    if (!synth) { setStatus("This browser has no built-in voices."); return; }
-    touched = true; setStatus(""); stopAll(); webMiss = 0; playing = true; setIcon(); webSpeak(idx);
+  // ---------- playback: chapter audio ----------
+  // mode is "file" while a chapter's own audio plays, "web" while the device voice does.
+  var mode = "web", player = new Audio(), playerSrc = "", linked = null, heldAt = -1, failed = {};
+  player.preload = "auto"; player.setAttribute("playsinline", "");
+  try { player.preservesPitch = true; player.webkitPreservesPitch = true; } catch (e) {}
+  function planOf(id) {
+    var c = chapters[id], v = A.setup(notes), key = notes.voiceAt || 0;
+    if (!c.plan || c.planKey !== key) { c.plan = A.plan(v, id, c.text, linesOf(c.text)); c.planKey = key; }
+    return c.plan;
   }
-  function pause() { stopAll(); playing = false; setIcon(); applyWaiting(); }
+  function useFile() { return A.has(lib.current) && !failed[lib.current] && !lsGet("useDevice", false); }
+  function link(file) {
+    if (!linked || linked.file !== file) { var p = planOf(lib.current); linked = { file: file, plan: p, map: A.pair(file.segs, p.segs) }; }
+    return linked;
+  }
+  // Which piece of the audio to start from for a sentence. A sentence newer than the audio starts just after the one before it.
+  function pieceFor(i) {
+    var g = linked.plan.of[i];
+    for (var k = g; k >= 0; k--) if (linked.map.toFile[k] !== undefined) return Math.min(linked.map.toFile[k] + (k < g ? 1 : 0), linked.file.segs.length - 1);
+    return 0;
+  }
+  function setRate() { player.defaultPlaybackRate = player.playbackRate = lib.settings.rate; }
+  function fileSpeak(i) {
+    var id = lib.current, my = ++token, file = A.ready(id);
+    mark(i, true); mode = "file"; heldAt = -1;
+    if (!file) {
+      // Something has to start inside the tap itself, or a phone refuses the sound that comes after it.
+      player.loop = true; playerSrc = "wait"; player.src = silentDataUrl(); player.play().catch(function () {});
+      setIcon(); setStatus("Getting this chapter's audio…");
+      A.load(id).then(function () { if (my === token && playing) { setStatus(""); fileSpeak(idx); } }, function (e) { if (my === token && playing) fallBack(e && e.notHere ? "This chapter's audio is not on this device yet, so the device voice is reading." : "The chapter audio could not be opened, so the device voice is reading." + detail(e), !(e && e.notHere)); });
+      return;
+    }
+    link(file); player.loop = false;
+    if (playerSrc !== file.url) { playerSrc = file.url; player.src = file.url; }
+    var t = file.segs[pieceFor(i)].t + 0.01;
+    if (player.readyState > 0) player.currentTime = t;
+    else player.addEventListener("loadedmetadata", function () { if (my === token) player.currentTime = t; }, { once: true });
+    setRate(); setIcon();
+    player.play().catch(function (e) { if (my !== token || !playing || (e && e.name === "AbortError")) return; if (e && e.name === "NotAllowedError") { playing = false; setIcon(); setStatus("Press play to continue."); } else fallBack("The chapter audio would not play, so the device voice is reading.", true); });
+    var after = neighbour(1); if (after && A.has(after) && !failed[after]) A.load(after).catch(function () {});
+    A.release([id, after]);
+  }
+  function fallBack(why, lasting) { if (lasting) failed[lib.current] = true; player.pause(); webMiss = 0; setIcon(); webSpeak(idx); setStatus(why); }
+  // Moves the highlight along with the sound.
+  function follow() {
+    if (mode !== "file" || !playing || !linked || playerSrc !== linked.file.url || player.seeking || !player.readyState) return;
+    var segs = linked.file.segs, t = player.currentTime + 0.02, lo = 0, hi = segs.length - 1;
+    while (lo < hi) { var m = (lo + hi + 1) >> 1; if (segs[m].t <= t) lo = m; else hi = m - 1; }
+    var g = linked.map.toPage[lo]; if (g === undefined) return;
+    var s = linked.plan.segs[g]; if (curRange && curRange[0] === s.a && curRange[1] === s.b) return;
+    if (sentences[s.a]) markRange(s.a, s.b, !document.hidden);
+  }
+  player.addEventListener("timeupdate", follow);
+  setInterval(function () { if (playing && mode === "file" && !document.hidden) follow(); }, 80);
+  player.addEventListener("ended", function () { if (mode === "file" && playing && playerSrc !== "wait") { playing = false; autoNext(); } });
+  player.addEventListener("error", function () { if (mode === "file" && playing && playerSrc !== "wait") { token++; fallBack("The chapter audio stopped, so the device voice is reading.", true); } });
+  // A phone call or another app can pause the sound; the buttons then show the truth.
+  player.addEventListener("pause", function () { if (mode === "file" && playing && player.paused && !player.ended && playerSrc !== "wait") { playing = false; heldAt = idx; setIcon(); } });
+  // Gets the audio of the chapter on the page into place, so play starts at once.
+  function readyAudio() {
+    var id = lib.current; if (!useFile() || playing || A.ready(id)) return;
+    if (A.onDevice(id) || (G.signedIn() && navigator.onLine)) A.load(id).then(renderAudio, function () {});
+  }
+
+  // ---------- transport ----------
+  function startAt(i) { if (useFile()) fileSpeak(i); else { mode = "web"; webSpeak(i); } }
+  function stopAll() { token++; if (synth) synth.cancel(); if (!player.paused) player.pause(); }
+  function play() {
+    if (!synth && !useFile()) { setStatus("This browser has no built-in voices."); return; }
+    touched = true; setStatus("");
+    var f = A.ready(lib.current);
+    if (heldAt === idx && useFile() && f && playerSrc === f.url) { stopAll(); mode = "file"; playing = true; heldAt = -1; setRate(); setIcon(); player.play().catch(function () { fileSpeak(idx); }); return; }
+    stopAll(); webMiss = 0; playing = true; setIcon(); startAt(idx);
+  }
+  function pause() { var h = mode === "file" ? idx : -1; playing = false; stopAll(); setIcon(); applyWaiting(); heldAt = h; }
   function stop() { pause(); }
   function toggle() { if (playing) { pause(); setStatus("Paused. Press play to carry on from the highlight."); } else play(); }
   function jump(i, start) {
     i = Math.max(0, Math.min(i, sentences.length - 1));
-    if (playing || start) { stopAll(); playing = true; setIcon(); webSpeak(i); } else mark(i, true);
+    if (playing || start) { stopAll(); playing = true; setIcon(); startAt(i); } else { heldAt = -1; mark(i, true); }
   }
   function stepPara(n) {
     touched = true;
@@ -340,7 +414,7 @@
 
   // ---------- chapters ----------
   function switchTo(id) {
-    stopAll(); playing = false; setIcon(); applyWaiting();
+    playing = false; stopAll(); setIcon(); applyWaiting(); heldAt = -1;
     if (!chapters[id]) return;
     lib.current = id; notes.current = id; notes.currentAt = Date.now(); saveNotes();
     renderChapterList(); build(); window.scrollTo({ top: 0 });
@@ -433,6 +507,7 @@
   function openFind() {
     findOpen = true;
     if ($("bmPanel").classList.contains("on")) { $("bmPanel").classList.remove("on"); renderBmPanel(); }
+    $("audioPanel").classList.remove("on"); $("audioBtn").classList.remove("on");
     $("findBar").classList.add("on"); $("findBtn").classList.add("on"); $("findBtn").setAttribute("aria-expanded", "true");
     $("findInput").focus(); $("findInput").select();
     refreshFind();
@@ -539,6 +614,7 @@
           if (r.changed || noteNews || !lib.order.length) show();
           setStatus(r.news.length ? "Updated: " + (r.news.length > 3 ? r.news.length + " chapters" : r.news.join(", ")) + "." : "Up to date.");
           setTimeout(function () { if ($("status").textContent === "Up to date.") setStatus(""); }, 4000);
+          pullAudio();
         });
       });
     }).catch(function (e) {
@@ -547,6 +623,122 @@
       else if (lib.order.length) showNotice(explain(e) + (navigator.onLine ? detail(e) : "")); else setup(explain(e) + detail(e));
     }).then(function () { busy = false; });
   }
+  // Fetches the list of audio files, then newer versions of any this device already keeps.
+  function pullAudio() {
+    return A.pull().catch(function () {}).then(function () { return A.adopt(lib.order.map(function (id) { return chapters[id]; })); }).then(function () {
+      renderAudio(); readyAudio(); return A.stale().reduce(function (p, id) { return p.then(function () { return id === lib.current && playing ? null : A.load(id); }); }, Promise.resolve());
+    }).then(renderAudio, renderAudio);
+  }
+
+  // ---------- making audio, on a computer ----------
+  var making = null, phone = !!(window.matchMedia && matchMedia("(hover: none) and (pointer: coarse)").matches), saving = null, lockOn = null;
+  function flag(k, v) { try { if (v === undefined) return sessionStorage.getItem("bows:" + k); v === null ? sessionStorage.removeItem("bows:" + k) : sessionStorage.setItem("bows:" + k, v); } catch (e) { return null; } }
+  function states() {
+    var o = { old: [], none: [], ok: [], bytes: 0, missing: [] };
+    lib.order.forEach(function (id) {
+      o[A.state(chapters[id], planOf(id).h)].push(id);
+      var e = A.entry(id); if (e && !A.onDevice(id)) { o.missing.push(id); o.bytes += e.s; }
+    });
+    return o;
+  }
+  function mb(n) { return n > 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(n / 1e6)) + " MB"; }
+  function count(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
+  function span(min) { return min < 1.5 ? "about a minute" : min < 90 ? "about " + Math.round(min) + " minutes" : "about " + Math.round(min / 60) + " hours"; }
+  function renderAudio() {
+    if (!lib.order.length) return;
+    var o = states(), st = A.state(cur(), planOf(lib.current).h), v = A.setup(notes);
+    $("audioTag").textContent = st === "old" ? "Audio out of date" : ""; $("audioBtn").classList.toggle("due", o.old.length > 0);
+    $("audioSum").textContent = o.old.length + o.none.length === 0 ? "Every chapter has audio, and all of it is up to date."
+      : [o.old.length ? count(o.old.length, "chapter") + (o.old.length === 1 ? " is" : " are") + " out of date" : "", o.none.length ? count(o.none.length, "chapter") + (o.none.length === 1 ? " has" : " have") + " no audio yet" : ""].filter(Boolean).join(", ") + ".";
+    var list = $("audioOld"); list.textContent = o.old.length ? "Out of date: " + o.old.slice(0, 8).map(function (id) { return chapters[id].title; }).join("; ") + (o.old.length > 8 ? "; and " + (o.old.length - 8) + " more" : "") + "." : "";
+    $("audioMake").hidden = phone; $("audioPhone").hidden = !phone || o.old.length + o.none.length === 0;
+    $("audioAll").hidden = $("audioOne").hidden = !!making; $("audioStop").hidden = !making;
+    $("audioAll").disabled = !(o.old.length + o.none.length); $("audioOne").disabled = st === "ok";
+    $("audioProg").hidden = !making && !$("audioProgText").textContent;
+    $("audioFirst").hidden = lsGet("voiceHere", false) || !!making;
+    $("audioKeep").hidden = !o.missing.length || !!saving; $("audioKeep").textContent = "Keep all audio on this device (" + mb(o.bytes) + ")";
+    var sel = $("narrator"), pick = v.pick[lib.current]; sel.textContent = "";
+    function add(val, t) { var x = document.createElement("option"); x.value = val; x.textContent = t; sel.appendChild(x); }
+    add("", "Automatic (" + planOf(lib.current).narrator.name + ")"); v.narrators.forEach(function (n, i) { add(i, n.name); }); sel.value = pick === undefined ? "" : String(pick);
+  }
+  function progress(t, part) { $("audioProgText").textContent = t; $("audioBar").value = part || 0; $("audioProg").hidden = !t; }
+  function wake(on) {
+    if (on && !lockOn && navigator.wakeLock) navigator.wakeLock.request("screen").then(function (l) { lockOn = l; l.addEventListener("release", function () { lockOn = null; }); }, function () {});
+    else if (!on && lockOn) lockOn.release();
+  }
+  // The Google sign-in lasts an hour. Renewing it reloads the page, so that waits until nothing is being read aloud.
+  function renew() {
+    return new Promise(function () {
+      (function look() {
+        if (!making) return;
+        if (playing) { progress("Pause the reading for a moment so the app can renew its Google sign-in.", 0); setTimeout(look, 2000); return; }
+        if (!navigator.onLine) { progress("Waiting for the internet to come back.", 0); setTimeout(look, 5000); return; }
+        flag("making", making.all ? "all" : making.only); flushNotes().then(function () { G.signIn(true); });
+      })();
+    });
+  }
+  async function makeAudio(only) {
+    if (making) return;
+    if (!navigator.onLine) { progress("Making audio needs the internet, because the files are saved in Drive."); return; }
+    if (!G.signedIn()) { flag("making", only || "all"); G.signIn(false); return; }
+    making = { all: !only, only: only, stop: false }; var job = making, t0 = 0, spokenChars = 0, doneCount = 0;
+    renderAudio(); wake(true); progress("Starting…");
+    try {
+      await A.pull(); await A.adopt(lib.order.map(function (id) { return chapters[id]; }));
+      for (;;) {
+        var o = states(), from = Math.max(0, o.none.map(function (id) { return lib.order.indexOf(id) >= lib.order.indexOf(lib.current); }).indexOf(true));
+        var queue = only ? [only] : o.old.concat(o.none.slice(from), o.none.slice(0, from));
+        if (only && A.state(chapters[only], planOf(only).h) === "ok") queue = [];
+        if (!queue.length || job.stop) break;
+        if (G.minutesLeft() < 5) await renew();
+        var id = queue[0], c = chapters[id], p = planOf(id), len = 0, said = 0;
+        var left = queue.slice(1).reduce(function (a, x) { return a + (A.state(chapters[x], planOf(x).h) === "none" ? chapters[x].text.length : 500); }, 0);
+        var head = c.title + (queue.length > 1 ? " (" + (queue.length - 1) + " more after this)" : "");
+        var ok = await A.make(c, p, A.setup(notes).names, function (m) {
+          if (m.type === "loading") progress("Downloading the voice, once only: " + mb(m.done) + " of " + mb(m.total), m.done / m.total);
+          else if (m.type === "ready") { lsSet("voiceHere", true); lsSet("engine", m.device); t0 = t0 || Date.now(); progress("Making " + head, 0); }
+          else if (m.type === "plan") len = m.total;
+          else if (m.type === "seg") {
+            spokenChars += p.segs[m.n].text.length; said += p.segs[m.n].text.length; job.pace = (Date.now() - t0) / spokenChars;
+            var rest = Math.max(0, c.text.length * len / p.segs.length - said) + left;
+            progress("Making " + head + ". " + (spokenChars > 600 ? span(rest * job.pace / 60000).replace(/^a/, "A") + " to go." : ""), m.count / len);
+          } else if (m.type === "saving") progress("Saving " + c.title + " in Drive", 1);
+        }, function () { return G.minutesLeft() < 1 ? renew() : null; });
+        if (!ok) break;
+        doneCount++; if (id === lib.current && !playing) { linked = null; heldAt = -1; } delete failed[id]; renderAudio();
+        if (only) break;
+      }
+      progress(job.stop ? "Stopped. What was made so far is kept." : doneCount ? count(doneCount, "chapter") + " done. The audio is in Drive, in “Audio - Books Of The Wills”." : "Nothing needed changing.", 1);
+    } catch (e) { progress("The audio stopped: " + String((e && e.message) || e).slice(0, 200) + " What was made so far is kept. Press the button to carry on."); }
+    making = null; wake(false); renderAudio(); readyAudio();
+  }
+  async function keepAll() {
+    if (saving) return; if (!navigator.onLine || !G.signedIn()) { sync(); return; }
+    var list = states().missing, k = 0; saving = true; renderAudio();
+    try { for (; k < list.length; k++) { progress("Downloading audio: " + (k + 1) + " of " + list.length, k / list.length); await A.load(list[k]); A.release([lib.current, neighbour(1)]); } progress("All audio is on this device.", 1); }
+    catch (e) { progress("The download stopped after " + count(k, "chapter") + ". Press the button to carry on." + detail(e)); }
+    saving = null; renderAudio();
+  }
+  // Narrators and name pronunciations arrive by a private link, because they do not belong in public code.
+  function readVoice() {
+    var m = /^#voice=([\w-]+)$/.exec(location.hash);
+    if (m) { flag("voice", m[1]); history.replaceState(null, "", location.pathname); }
+    var raw = flag("voice"); if (!raw) return null;
+    try { var o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw.replace(/-/g, "+").replace(/_/g, "/")), function (x) { return x.charCodeAt(0); }))); return Array.isArray(o.narrators) && o.names && o.openers ? o : null; } catch (e) { return null; }
+  }
+  function offerVoice() {
+    var o = readVoice(); if (!o || !lib.order.length) return false;
+    var n = $("notice"), yes = document.createElement("button"), no = document.createElement("button"); n.textContent = ""; n.classList.add("on");
+    n.appendChild(document.createTextNode("Use the narrators " + o.narrators.map(function (x) { return x.name; }).join(" and ") + ", with " + count(Object.keys(o.names).length, "name pronunciation") + "? "));
+    yes.className = "primary"; yes.textContent = "Use them"; no.className = "ghost"; no.textContent = "Not now"; n.appendChild(yes); n.appendChild(document.createTextNode(" ")); n.appendChild(no);
+    no.addEventListener("click", function () { flag("voice", null); showNotice(""); offerBring(); });
+    yes.addEventListener("click", function () {
+      o.pick = Object.assign({}, o.pick, notes.voice && notes.voice.pick); notes.voice = o; notes.voiceAt = Date.now(); saveNotes(); flag("voice", null); showNotice(""); setStatus("The narrators and pronunciations are saved."); renderAudio(); offerBring();
+    });
+    return true;
+  }
+  function offers() { if (!offerVoice()) offerBring(); }
+
   function useFiles(ids) { notes.docs = ids.map(function (id) { return { id: id }; }); notes.docsAt = Date.now(); dirty = true; flushNotes(); }
   // The embedded chooser, kept as a second way in.
   function chooseHere() {
@@ -623,8 +815,9 @@
   var sure = false;
   $("forgetBtn").addEventListener("click", function () {
     var b = this;
-    if (!sure) { sure = true; b.textContent = "Press again to remove"; setTimeout(function () { sure = false; b.textContent = "Remove the books from this device"; }, 4000); return; }
-    stop(); clearTimeout(saveTimer); clearTimeout(pushTimer);
+    if (!sure) { sure = true; b.textContent = "Press again to remove"; setTimeout(function () { sure = false; b.textContent = "Remove books and audio from this device"; }, 4000); return; }
+    stop(); A.halt(); clearTimeout(saveTimer); clearTimeout(pushTimer); lsSet("voiceHere", false);
+    if (window.caches) caches.delete("transformers-cache");
     S.clear().then(function () { G.forget(); location.reload(); });
   });
   $("starBtn").addEventListener("click", function () {
@@ -643,18 +836,27 @@
     c.bookmarks.push({ i: idx, s: s.text, label: "¶" + (paraOf(idx) + 1) + "  " + words.slice(0, 9).join(" ") + (words.length > 9 ? "…" : "") });
     saveBookmarks(lib.current); paintBookmarks(); renderBmPanel(); setStatus("Bookmark added.");
   });
-  $("showBmBtn").addEventListener("click", function () { closeFind(); $("bmPanel").classList.toggle("on"); renderBmPanel(); });
+  $("showBmBtn").addEventListener("click", function () { closeFind(); $("audioPanel").classList.remove("on"); $("audioBtn").classList.remove("on"); renderAudio(); $("bmPanel").classList.toggle("on"); renderBmPanel(); });
   function applyRate() { var v = Math.max(1, Math.min(4, lib.settings.rate || 1)); lib.settings.rate = v; $("rate").value = v; $("rateLabel").textContent = v.toFixed(2) + "×"; }
-  $("rate").addEventListener("input", function () { lib.settings.rate = +this.value; $("rateLabel").textContent = (+this.value).toFixed(2) + "×"; });
-  $("rate").addEventListener("change", function () { notes.rate = lib.settings.rate; notes.rateAt = Date.now(); saveNotes(); if (playing) webSpeak(idx); });
-  $("voiceSel").addEventListener("change", function () { lsSet("voice", this.value); if (playing) webSpeak(idx); });
+  $("rate").addEventListener("input", function () { lib.settings.rate = +this.value; $("rateLabel").textContent = (+this.value).toFixed(2) + "×"; if (mode === "file") setRate(); });
+  $("rate").addEventListener("change", function () { notes.rate = lib.settings.rate; notes.rateAt = Date.now(); saveNotes(); if (playing) { if (mode === "file") setRate(); else webSpeak(idx); } });
+  $("voiceSel").addEventListener("change", function () { lsSet("useDevice", !!this.value); if (this.value) lsSet("voice", this.value); else failed = {}; if (playing) { stopAll(); startAt(idx); } else { heldAt = -1; readyAudio(); } });
   document.addEventListener("keydown", function (e) {
     if (!cur() || document.body.classList.contains("setup") || (e.target && /input|select|textarea|button/i.test(e.target.tagName) && !(e.target.tagName === "BUTTON" && /^Arrow/.test(e.key)))) return;
     if (e.code === "Space") { e.preventDefault(); toggle(); }
     else if (e.key === "ArrowLeft") { e.preventDefault(); e.shiftKey ? stepChapter(-1) : stepPara(-1); }
     else if (e.key === "ArrowRight") { e.preventDefault(); e.shiftKey ? stepChapter(1) : stepPara(1); }
   });
-  window.addEventListener("hashchange", function () { if (/^#bring=/.test(location.hash)) offerBring(); });
+  $("audioBtn").addEventListener("click", function () { closeFind(); $("bmPanel").classList.remove("on"); renderBmPanel(); var on = $("audioPanel").classList.toggle("on"); this.classList.toggle("on", on); this.setAttribute("aria-expanded", String(on)); renderAudio(); });
+  $("audioAll").addEventListener("click", function () { makeAudio(""); });
+  $("audioOne").addEventListener("click", function () { makeAudio(lib.current); });
+  $("audioStop").addEventListener("click", function () { if (!making) return; making.stop = true; progress("Stopping…"); if (lsGet("voiceHere", false)) A.stop(); else A.halt(); });
+  $("audioKeep").addEventListener("click", keepAll);
+  $("narrator").addEventListener("change", function () {
+    var v = JSON.parse(JSON.stringify(A.setup(notes))); if (this.value === "") delete v.pick[lib.current]; else v.pick[lib.current] = +this.value;
+    notes.voice = v; notes.voiceAt = Date.now(); saveNotes(); linked = null; renderAudio();
+  });
+  window.addEventListener("hashchange", function () { if (/^#voice=/.test(location.hash)) offerVoice(); if (/^#bring=/.test(location.hash)) offerBring(); });
   // Leaving the app saves the place at once; coming back checks for new text.
   var lastCheck = Date.now();
   document.addEventListener("visibilitychange", function () {
@@ -667,17 +869,18 @@
   if (synth) { try { synth.onvoiceschanged = loadWebVoices; } catch (e) {} }
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
-  readBring();
+  readBring(); readVoice();
   var answer = G.takeAnswer();
-  Promise.all([S.get("books"), S.get("notes")]).then(function (r) {
+  Promise.all([S.get("books"), S.get("notes"), A.restore()]).then(function (r) {
     books = r[0] || []; notes = S.merge(S.blank(), r[1]); lib.current = notes.current;
     if (G.signedIn() || answer === "picked") { var ids = answer === "picked" || answer === "ok" ? G.takePicked() : []; if (ids.length) useFiles(ids); }
     if (books.length) show(); else setup(answer === "failed" ? "The Google sign-in did not finish. Please allow both permissions and try again." : answer === "not-picked" ? "No files were chosen. Try again, or use the other file window." : "");
   }, function () { setup("This browser is blocking storage, so the books cannot be kept on this device."); }).then(function () {
     var wantPick = false; try { wantPick = sessionStorage.getItem("bows:pick") === "1"; sessionStorage.removeItem("bows:pick"); } catch (e) {}
-    if (G.signedIn()) { if (wantPick) chooseHere(); else if (answer !== "not-picked") { sync().then(offerBring); return; } }
+    if (G.signedIn()) { if (wantPick) chooseHere(); else if (answer !== "not-picked") { sync().then(function () { offers(); var m = flag("making"); flag("making", null); if (m && lib.order.length) { $("audioPanel").classList.add("on"); $("audioBtn").classList.add("on"); makeAudio(m === "all" ? "" : m); } }); return; } }
     else if (G.canTrySilent()) G.signIn(true);
     else if (books.length && navigator.onLine && G.ready()) setStatus("Press the sync button to check for new text.");
-    offerBring();
+    if (flag("making") && !G.canTrySilent()) { flag("making", null); showNotice("The audio paused because Google needs you to sign in again. Press Update audio to carry on."); }
+    offers();
   });
 })();

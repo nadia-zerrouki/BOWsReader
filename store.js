@@ -22,6 +22,7 @@ window.Store = (function () {
   }
   function get(k) { return run("readonly", function (s) { return s.get(k); }); }
   function set(k, v) { return run("readwrite", function (s) { return s.put(v, k); }); }
+  function del(k) { return run("readwrite", function (s) { return s.delete(k); }); }
   function clear() { return run("readwrite", function (s) { return s.clear(); }); }
 
   // ---------- manuscripts ----------
@@ -73,7 +74,7 @@ window.Store = (function () {
   // The most recent change wins, separately for each chapter's place, bookmarks and star.
   function merge(a, b) {
     var o = JSON.parse(JSON.stringify(a || blank())); b = b || blank();
-    [["docs", "docsAt"], ["current", "currentAt"], ["rate", "rateAt"]].forEach(function (p) {
+    [["docs", "docsAt"], ["current", "currentAt"], ["rate", "rateAt"], ["voice", "voiceAt"]].forEach(function (p) {
       if (newer(o, b, p[1])) { o[p[0]] = b[p[0]]; o[p[1]] = b[p[1]]; }
     });
     Object.keys(b.ch || {}).forEach(function (id) {
@@ -89,10 +90,13 @@ window.Store = (function () {
     var have = {}; newCh.forEach(function (c) { have[c.id] = true; });
     var had = {}; oldCh.forEach(function (c) { had[c.id] = true; });
     oldCh.forEach(function (c) {
-      if (have[c.id] || !notes.ch[c.id] || c.num === null) return;
+      var pick = notes.voice && notes.voice.pick || {};
+      if (have[c.id] || c.num === null) return;
       var to = newCh.filter(function (n) { return n.num === c.num && !had[n.id] && n.id.split(":")[0] === c.id.split(":")[0]; })[0];
-      if (to && !notes.ch[to.id]) { notes.ch[to.id] = notes.ch[c.id]; delete notes.ch[c.id]; }
+      if (to && notes.current === c.id) { notes.current = to.id; notes.currentAt = Date.now(); }
+      if (to && c.id in pick && !(to.id in pick)) { pick[to.id] = pick[c.id]; delete pick[c.id]; notes.voiceAt = Date.now(); }
+      if (to && notes.ch[c.id] && !notes.ch[to.id]) { notes.ch[to.id] = notes.ch[c.id]; delete notes.ch[c.id]; }
     });
   }
-  return { get: get, set: set, clear: clear, parseDoc: parseDoc, blank: blank, merge: merge, carryRenames: carryRenames };
+  return { get: get, set: set, del: del, clear: clear, parseDoc: parseDoc, blank: blank, merge: merge, carryRenames: carryRenames };
 })();

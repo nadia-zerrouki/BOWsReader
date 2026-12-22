@@ -3,7 +3,7 @@
 window.Google = (function () {
   "use strict";
   var CFG = window.BOWS_CONFIG || {}, SCOPES = "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata";
-  var token = null, expires = 0, notesId = null;
+  var token = null, expires = 0;
   function ready() { return !!(CFG.clientId && CFG.apiKey && CFG.projectNumber); }
   function here() { return location.origin + location.pathname.replace(/index\.html$/, ""); }
   function sGet(k) { try { return sessionStorage.getItem("bows:" + k); } catch (e) { return null; } }
@@ -61,7 +61,7 @@ window.Google = (function () {
   function signedIn() { return !!token && Date.now() < expires; }
   function dropToken() { token = null; expires = 0; sSet("token", null); sSet("expires", null); }
   function canTrySilent() { return ready() && navigator.onLine && lGet("known") === "1" && !sGet("noSilent"); }
-  function forget() { dropToken(); lSet("known", null); lSet("hint", null); notesId = null; }
+  function forget() { dropToken(); lSet("known", null); lSet("hint", null); appIds = {}; }
 
   function call(url, opt) {
     opt = opt || {}; opt.headers = Object.assign({ Authorization: "Bearer " + token }, opt.headers || {});
@@ -115,18 +115,40 @@ window.Google = (function () {
 
   // ---------- shared notes, in a private area of the signed-in account ----------
   var FILES = "https://www.googleapis.com/drive/v3/files", UP = "https://www.googleapis.com/upload/drive/v3/files";
-  function readNotes() {
-    return json(FILES + "?spaces=appDataFolder&orderBy=createdTime&fields=files(id)&q=" + encodeURIComponent("name='notes.json'")).then(function (r) {
-      if (!r.files || !r.files.length) { notesId = null; return null; }
-      notesId = r.files[0].id;
-      return fileJson(notesId);
+  // Private files of this app, invisible in Drive: notes.json and audio.json.
+  var appIds = {};
+  function readApp(name) {
+    return json(FILES + "?spaces=appDataFolder&orderBy=createdTime&fields=files(id)&q=" + encodeURIComponent("name='" + name + "'")).then(function (r) {
+      if (!r.files || !r.files.length) { delete appIds[name]; return null; }
+      appIds[name] = r.files[0].id;
+      return fileJson(appIds[name]);
     });
   }
-  function writeNotes(o) {
+  function writeApp(name, o) {
     var body = JSON.stringify(o), type = { "Content-Type": "application/json" };
-    var made = notesId ? Promise.resolve() : json(FILES + "?fields=id", { method: "POST", headers: type, body: JSON.stringify({ name: "notes.json", parents: ["appDataFolder"] }) }).then(function (f) { notesId = f.id; });
-    return made.then(function () { return call(UP + "/" + notesId + "?uploadType=media", { method: "PATCH", headers: type, body: body }); });
+    var made = appIds[name] ? Promise.resolve() : json(FILES + "?fields=id", { method: "POST", headers: type, body: JSON.stringify({ name: name, parents: ["appDataFolder"] }) }).then(function (f) { appIds[name] = f.id; });
+    return made.then(function () { return call(UP + "/" + appIds[name] + "?uploadType=media", { method: "PATCH", headers: type, body: body }); });
   }
+  function readNotes() { return readApp("notes.json"); }
+  function writeNotes(o) { return writeApp("notes.json", o); }
+
+  // ---------- audio files, in a normal Drive folder made by this app ----------
+  function fileAlive(id) { return json(FILES + "/" + encodeURIComponent(id) + "?fields=id,trashed").then(function (f) { return !f.trashed; }, function (e) { if (e.status === 404) return false; throw e; }); }
+  function createFolder(name, parent) {
+    var o = { name: name, mimeType: "application/vnd.google-apps.folder" }; if (parent) o.parents = [parent];
+    return json(FILES + "?fields=id", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o) }).then(function (f) { return f.id; });
+  }
+  // Creates a file, or replaces what is inside an existing one and its name. The file stays wherever it was moved to.
+  function upload(id, name, folder, blob) {
+    var meta = { name: name }; if (!id) meta.parents = [folder];
+    return call(UP + (id ? "/" + encodeURIComponent(id) : "") + "?uploadType=resumable&fields=id", { method: id ? "PATCH" : "POST", headers: { "Content-Type": "application/json", "X-Upload-Content-Type": blob.type }, body: JSON.stringify(meta) }).then(function (r) {
+      var to = r.headers.get("Location"); if (!to) throw new Error("Drive did not accept the audio file.");
+      return json(to, { method: "PUT", headers: { "Content-Type": blob.type }, body: blob });
+    }).then(function (f) { return f.id; });
+  }
+  function download(id) { return call(FILES + "/" + encodeURIComponent(id) + "?alt=media").then(function (r) { return r.arrayBuffer(); }); }
+  function minutesLeft() { return token ? (expires - Date.now()) / 60000 : 0; }
   return { ready: ready, signIn: signIn, choosePage: choosePage, takePicked: takePicked, takeAnswer: takeAnswer, signedIn: signedIn, canTrySilent: canTrySilent, forget: forget, rememberAccount: rememberAccount,
-    docInfo: docInfo, docText: docText, pick: pick, fileJson: fileJson, readNotes: readNotes, writeNotes: writeNotes };
+    docInfo: docInfo, docText: docText, pick: pick, fileJson: fileJson, readNotes: readNotes, writeNotes: writeNotes, readApp: readApp, writeApp: writeApp,
+    fileAlive: fileAlive, createFolder: createFolder, upload: upload, download: download, minutesLeft: minutesLeft };
 })();

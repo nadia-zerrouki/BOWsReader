@@ -54,7 +54,7 @@ select, input[type=text] {
 #appIcon { width: 30px; height: 30px; flex: none; }
 .pill { height: 34px; display: inline-flex; align-items: center; }
 /* The width caps the gap between buttons at 16px; on a narrower screen every gap shrinks equally. */
-.row2 { grid-column: 2; grid-row: 1; justify-self: center; display: flex; justify-content: space-between; width: calc(4 * 34px + 3 * 16px); max-width: 100%; }
+.row2 { grid-column: 2; grid-row: 1; justify-self: center; display: flex; justify-content: space-between; width: calc(5 * 34px + 4 * 16px); max-width: 100%; }
 .row2 .ibtn { width: 34px; height: 34px; flex: none; }
 body.editing .row2 { justify-content: center; gap: 16px; }
 .ibtn { width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--paper); color: var(--ink); display: grid; place-items: center; cursor: pointer; }
@@ -182,7 +182,7 @@ main h2 { font-family: Literata, Georgia, serif; font-weight: 600; font-size: 14
 .progress { font-size: 11px; color: var(--muted); white-space: nowrap; }
 @media (max-width: 700px) {
   .topbar header { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .row2 { grid-column: 1; grid-row: 2; width: calc(4 * 44px + 3 * 16px); }
+  .row2 { grid-column: 1; grid-row: 2; width: calc(5 * 44px + 4 * 16px); }
   .row2 .ibtn { width: 44px; height: 44px; }
   .row2 .ibtn svg { width: 18px; height: 18px; }
 }
@@ -219,6 +219,21 @@ main h2 { font-family: Literata, Georgia, serif; font-weight: 600; font-size: 14
 .card h2 { font-size: 20px; }
 .card .primary { font-size: 15px; padding: 12px 22px; margin-top: 8px; min-height: 44px; }
 .foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 14px 0; }
+#audioPanel { display: none; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 10px; font-size: 14px; max-height: 60vh; overflow: auto; }
+#audioPanel.on { display: block; }
+#audioPanel p { margin: 0 0 10px; }
+#audioMake { margin-bottom: 10px; }
+#audioMake .hint { margin-top: 8px; }
+#audioProg progress { width: 100%; height: 6px; accent-color: var(--accent); display: block; margin-bottom: 12px; }
+#audioProgText { font-variant-numeric: tabular-nums; }
+#audioKeep { margin-bottom: 12px; }
+#narratorRow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; }
+#audioBtn { position: relative; }
+#audioBtn.on { border-color: var(--accent); }
+#audioBtn.due::after { content: ""; position: absolute; top: 1px; right: 1px; width: 8px; height: 8px; border-radius: 50%; background: #e0a800; }
+#audioTag { font: 500 12px Inter, sans-serif; color: var(--muted); margin: -6px 0 12px; }
+#audioTag:empty { display: none; }
+@media (max-width: 560px) { #audioPanel .ghost, #audioPanel .primary { min-height: 40px; } #narrator { font-size: 16px; } }
 [hidden] { display: none !important; }
 body.setup .row1 select, body.setup #starBtn, body.setup .row2, body.setup .bar, body.setup .foot { display: none; }
 .card .hint { margin-top: 22px; }
