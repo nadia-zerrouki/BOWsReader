@@ -471,11 +471,13 @@
     document.body.classList.remove("setup"); $("setup").hidden = true; $("book").hidden = false;
     renderChapterList(); build(); applyRate(); if (was === lib.current) window.scrollTo({ top: y });
   }
+  // What Google actually answered, so a problem can be reported and fixed.
+  function detail(e) { return e && (e.status || e.message) ? " (Details: " + [e.status, e.message].filter(Boolean).join(", ").slice(0, 200) + ")" : ""; }
   function explain(e) {
     if (e && e.status === 401) return "Your Google sign-in has run out. Press the sync button to sign in again.";
     if (e && (e.status === 403 || e.status === 404)) return "Google did not let the app open a manuscript. Use “Choose manuscripts” below to pick both again.";
     if (!navigator.onLine) return "You are offline. Reading from the copy on this device.";
-    return "Google could not be reached. Reading from the copy on this device.";
+    return "Google could not be reached. Any books already on this device can still be read.";
   }
   function pullNotes() {
     return G.readNotes().then(function (remote) {
@@ -525,11 +527,15 @@
     if (!navigator.onLine) { showNotice(explain()); return Promise.resolve(); }
     if (!G.signedIn()) { G.signIn(false); return Promise.resolve(); }
     busy = true; setStatus("Checking the manuscripts…");
-    return G.rememberAccount().then(pullNotes).then(function (noteNews) {
+    if (!lib.order.length && notes.docs.length) working();
+    // Trouble with the notes file never stops the books from opening.
+    var notesProblem = null;
+    return G.rememberAccount().then(pullNotes).catch(function (e) { if (e && e.status === 401) throw e; notesProblem = e; dirty = true; return false; }).then(function (noteNews) {
       if (!notes.docs.length) { busy = false; setStatus(""); setup(); return; }
       return pullBooks().then(function (r) {
-        return (dirty ? G.writeNotes(notes) : Promise.resolve()).then(function () {
-          dirty = false; flushNotes(); showNotice("");
+        flushNotes(); if (r.changed || !lib.order.length) { show(); noteNews = false; r.changed = false; }
+        return (dirty ? G.writeNotes(notes) : Promise.resolve()).then(function () { dirty = false; notesProblem = null; }, function (e) { notesProblem = e; }).then(function () {
+          showNotice(notesProblem ? "Your bookmarks and place are saved on this device, but not shared with your other devices yet." + detail(notesProblem) : "");
           if (r.changed || noteNews || !lib.order.length) show();
           setStatus(r.news.length ? "Updated: " + (r.news.length > 3 ? r.news.length + " chapters" : r.news.join(", ")) + "." : "Up to date.");
           setTimeout(function () { if ($("status").textContent === "Up to date.") setStatus(""); }, 4000);
@@ -537,35 +543,43 @@
       });
     }).catch(function (e) {
       setStatus("");
-      if (e && e.empty) showNotice("“" + e.empty + "” has no chapter titles in the Heading 1 style, so it cannot be split into chapters.");
-      else if (lib.order.length) showNotice(explain(e)); else setup(explain(e));
+      if (e && e.empty) showNotice("“" + e.empty + "” has no chapter titles in the Heading 1 style, so it cannot be split into chapters. Choose the manuscripts again.");
+      else if (lib.order.length) showNotice(explain(e) + (navigator.onLine ? detail(e) : "")); else setup(explain(e) + detail(e));
     }).then(function () { busy = false; });
   }
-  function choose() {
+  function useFiles(ids) { notes.docs = ids.map(function (id) { return { id: id }; }); notes.docsAt = Date.now(); dirty = true; flushNotes(); }
+  // The embedded chooser, kept as a second way in.
+  function chooseHere() {
     if (!G.signedIn()) { try { sessionStorage.setItem("bows:pick", "1"); } catch (e) {} G.signIn(false); return; }
     G.pick().then(function (files) {
       if (!files.length) return;
       var docs = files.filter(function (f) { return f.type !== "application/json"; }), extra = files.filter(function (f) { return f.type === "application/json"; });
-      if (docs.length) { notes.docs = docs.map(function (d) { return { id: d.id, name: d.name }; }); notes.docsAt = Date.now(); dirty = true; }
+      if (docs.length) { useFiles(docs.map(function (d) { return d.id; })); }
       // A notes file from the earlier reader can be picked too; it brings its stars and bookmarks.
       return Promise.all(extra.map(function (f) { return G.fileJson(f.id).then(function (o) { if (o && o.v === 1 && o.ch) { notes = S.merge(notes, o); dirty = true; } }); })).then(sync);
     }).catch(function () { showNotice("The Google file chooser could not open. Check your connection and try again."); });
   }
 
   // ---------- first visit ----------
+  function working() {
+    document.body.classList.add("setup"); $("book").hidden = true; $("setup").hidden = false;
+    $("setupTitle").textContent = "Loading your books"; $("setupText").textContent = "The first time takes a few seconds."; $("setupBtn").hidden = $("otherBtn").hidden = true;
+  }
   function setup(problem) {
     document.body.classList.add("setup"); $("book").hidden = true; $("setup").hidden = false;
     var t = $("setupTitle"), p = $("setupText"), b = $("setupBtn"); b.hidden = false;
+    $("otherBtn").hidden = !G.ready() || !G.signedIn();
     if (!G.ready()) { t.textContent = "Almost ready"; p.textContent = "The Google connection has not been set up yet."; b.hidden = true; }
     else if (!G.signedIn()) { t.textContent = "Welcome"; p.textContent = problem || "Sign in with the Google account that holds the manuscripts."; b.textContent = "Sign in with Google"; b.onclick = function () { G.signIn(false); }; }
-    else if (problem) { t.textContent = "Something went wrong"; p.textContent = problem; b.textContent = "Choose manuscripts"; b.onclick = choose; }
-    else { t.textContent = "Choose your manuscripts"; p.textContent = "Pick both books in the list that opens. The app can open only the files you pick here."; b.textContent = "Choose manuscripts"; b.onclick = choose; }
+    else if (problem) { t.textContent = "Something went wrong"; p.textContent = problem; b.textContent = "Choose manuscripts"; b.onclick = G.choosePage; }
+    else { t.textContent = "Choose your manuscripts"; p.textContent = "Pick both books on the Google page that opens. The app can open only the files you pick there."; b.textContent = "Choose manuscripts"; b.onclick = G.choosePage; }
   }
 
   // ---------- wiring ----------
   $("chapterSel").addEventListener("change", function () { touched = true; switchTo(this.value); });
   $("refreshBtn").addEventListener("click", sync);
-  $("pickBtn").addEventListener("click", choose);
+  $("pickBtn").addEventListener("click", function () { if (navigator.onLine) G.choosePage(); else showNotice(explain()); });
+  $("otherBtn").addEventListener("click", chooseHere);
   var sure = false;
   $("forgetBtn").addEventListener("click", function () {
     var b = this;
@@ -615,10 +629,11 @@
   var answer = G.takeAnswer();
   Promise.all([S.get("books"), S.get("notes")]).then(function (r) {
     books = r[0] || []; notes = S.merge(S.blank(), r[1]); lib.current = notes.current;
-    if (books.length) show(); else setup(answer === "failed" ? "The Google sign-in did not finish. Please allow both permissions and try again." : "");
+    if (G.signedIn() || answer === "picked") { var ids = answer === "picked" || answer === "ok" ? G.takePicked() : []; if (ids.length) useFiles(ids); }
+    if (books.length) show(); else setup(answer === "failed" ? "The Google sign-in did not finish. Please allow both permissions and try again." : answer === "not-picked" ? "No files were chosen. Try again, or use the other file window." : "");
   }, function () { setup("This browser is blocking storage, so the books cannot be kept on this device."); }).then(function () {
     var wantPick = false; try { wantPick = sessionStorage.getItem("bows:pick") === "1"; sessionStorage.removeItem("bows:pick"); } catch (e) {}
-    if (G.signedIn()) { if (wantPick) choose(); else sync(); }
+    if (G.signedIn()) { if (wantPick) chooseHere(); else if (answer !== "not-picked") sync(); }
     else if (G.canTrySilent()) G.signIn(true);
     else if (books.length && navigator.onLine && G.ready()) setStatus("Press the sync button to check for new text.");
   });

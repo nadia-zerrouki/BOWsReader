@@ -22,9 +22,22 @@ window.Google = (function () {
     if (lGet("hint")) q.set("login_hint", lGet("hint"));
     location.assign("https://accounts.google.com/o/oauth2/v2/auth?" + q);
   }
-  // Reads Google's answer from the address, then removes it. Returns "ok", "failed", "silent-failed" or "".
+  // Google's own full-page file chooser. It works however many Google accounts the browser is signed in to.
+  // It can only ask for file access, so a normal sign-in follows it.
+  function choosePage() {
+    var bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
+    var state = "pick" + Array.prototype.map.call(bytes, function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+    sSet("state", state); sSet("silent", null);
+    var q = new URLSearchParams({ client_id: CFG.clientId, redirect_uri: here(), response_type: "token", scope: "https://www.googleapis.com/auth/drive.file", state: state,
+      prompt: "consent", trigger_onepick: "true", allow_multiple: "true", mimetypes: "application/vnd.google-apps.document" });
+    if (lGet("hint")) q.set("login_hint", lGet("hint"));
+    location.assign("https://accounts.google.com/o/oauth2/v2/auth?" + q);
+  }
+  // The files chosen on that page, once.
+  function takePicked() { var p = sGet("picked"); sSet("picked", null); return p ? p.split(",").filter(Boolean) : []; }
+  // Reads Google's answer from the address, then removes it. Returns "ok", "failed", "silent-failed", "picked", "not-picked" or "".
   function takeAnswer() {
-    var h = new URLSearchParams(location.hash.slice(1));
+    var h = new URLSearchParams(location.hash.slice(1) + "&" + location.search.slice(1));
     if (!h.get("state")) {
       if (+sGet("expires") > Date.now()) { token = sGet("token"); expires = +sGet("expires"); }
       return "";
@@ -33,6 +46,12 @@ window.Google = (function () {
     var good = h.get("state") === sGet("state"), silent = sGet("silent") === "1";
     sSet("state", null); sSet("silent", null);
     if (!good) return "failed";
+    if (/^pick/.test(h.get("state"))) {
+      var ids = h.get("picked_file_ids");
+      if (+sGet("expires") > Date.now()) { token = sGet("token"); expires = +sGet("expires"); }
+      if (!ids) return "not-picked";
+      sSet("picked", ids); return "picked";
+    }
     if (!h.get("access_token")) { if (silent) sSet("noSilent", "1"); return silent ? "silent-failed" : "failed"; }
     if ((h.get("scope") || "").indexOf("drive.file") < 0 || h.get("scope").indexOf("drive.appdata") < 0) return "failed";
     token = h.get("access_token"); expires = Date.now() + (+h.get("expires_in") - 60) * 1000;
@@ -49,7 +68,9 @@ window.Google = (function () {
     return fetch(url, opt).then(function (r) {
       if (r.ok) return r;
       if (r.status === 401) dropToken();
-      var e = new Error("Google answered " + r.status); e.status = r.status; throw e;
+      return r.json().catch(function () { return {}; }).then(function (b) {
+        var e = new Error((b.error && b.error.message) || "no details given"); e.status = r.status; throw e;
+      });
     });
   }
   function json(url, opt) { return call(url, opt).then(function (r) { return r.json(); }); }
@@ -106,6 +127,6 @@ window.Google = (function () {
     var made = notesId ? Promise.resolve() : json(FILES + "?fields=id", { method: "POST", headers: type, body: JSON.stringify({ name: "notes.json", parents: ["appDataFolder"] }) }).then(function (f) { notesId = f.id; });
     return made.then(function () { return call(UP + "/" + notesId + "?uploadType=media", { method: "PATCH", headers: type, body: body }); });
   }
-  return { ready: ready, signIn: signIn, takeAnswer: takeAnswer, signedIn: signedIn, canTrySilent: canTrySilent, forget: forget, rememberAccount: rememberAccount,
+  return { ready: ready, signIn: signIn, choosePage: choosePage, takePicked: takePicked, takeAnswer: takeAnswer, signedIn: signedIn, canTrySilent: canTrySilent, forget: forget, rememberAccount: rememberAccount,
     docInfo: docInfo, docText: docText, pick: pick, fileJson: fileJson, readNotes: readNotes, writeNotes: writeNotes };
 })();
