@@ -1,1 +1,22 @@
 # BOWsReader
+
+A reading and listening app. It shows manuscripts kept in Google Docs, reads them aloud with the device's own voices, and works offline.
+
+No book text is stored in this repository.
+
+## Files
+
+- `index.html`, `style.css`: the page and its look
+- `app.js`: reading, listening, find, bookmarks, stars, syncing
+- `store.js`: offline storage, turning a Google Doc into chapters, merging notes between devices
+- `google.js`: Google sign-in, file chooser, reading the Docs, the shared notes file
+- `config.js`: the three values from the Google Cloud project
+- `sw.js`, `manifest.webmanifest`, icons: make it installable and available offline
+
+## How it works
+
+- There is no server and no build step. The files are served as they are by GitHub Pages.
+- Google permissions are limited to the files picked in the app (`drive.file`) and the app's own notes (`drive.appdata`).
+- Each Heading 1 in a manuscript starts a chapter. The book number comes from the document's name ("Book 1", "Book 2").
+- Bookmarks, stars and the reading place are kept in the signed-in Google account. The newest change wins.
+- The app only reads the manuscripts. It never changes them.

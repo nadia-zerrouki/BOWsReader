@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BOWsReader</title>
+<meta name="robots" content="noindex">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="theme-color" content="#0c1030">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+  <header>
+    <div class="row1">
+      <img id="appIcon" alt="BOWsReader" src="icon-192.png" width="30" height="30">
+      <button class="ibtn" id="starBtn" title="Mark as approved" aria-label="Mark as approved"><svg viewBox="0 0 24 24"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></svg></button>
+      <select id="chapterSel" aria-label="Chapter"></select>
+    </div>
+    <div class="row2">
+      <button class="ibtn" id="refreshBtn" title="Sync with the manuscripts" aria-label="Sync with the manuscripts"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></button>
+      <button class="ibtn" id="findBtn" title="Find in this chapter" aria-label="Find in this chapter" aria-expanded="false" aria-controls="findBar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/></svg></button>
+      <button class="ibtn" id="showBmBtn" title="Bookmarks" aria-label="Bookmarks"><svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></button>
+      <button class="ibtn" id="addBmBtn" title="Add bookmark at the highlighted sentence" aria-label="Add bookmark"><svg viewBox="0 0 24 24"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/><path d="M12 7v6M9 10h6"/></svg></button>
+    </div>
+  </header>
+
+  <div id="findBar" role="search">
+    <input type="text" id="findInput" placeholder="Find in this chapter" aria-label="Find in this chapter" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <span id="findCount" aria-live="polite"></span>
+    <button class="ibtn" id="findPrev" title="Previous match" aria-label="Previous match" disabled><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
+    <button class="ibtn" id="findNext" title="Next match" aria-label="Next match" disabled><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+    <button class="ibtn" id="findClose" title="Close find" aria-label="Close find"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+
+  <div class="notice" id="notice"></div>
+
+
+  <div id="bmPanel"></div>
+  <p class="status" id="status"></p>
+  </div>
+
+  <main id="setup" hidden>
+    <div class="card">
+      <h2 id="setupTitle"></h2>
+      <p id="setupText"></p>
+      <button class="primary" id="setupBtn"></button>
+    </div>
+  </main>
+
+  <main id="book">
+    <h2 id="chapterTitle"></h2>
+    <div id="reader"></div>
+  </main>
+  <div class="foot">
+    <button class="ghost" id="pickBtn">Choose manuscripts</button>
+    <button class="ghost danger" id="forgetBtn">Remove the books from this device</button>
+  </div>
+</div>
+
+
+<div class="bar">
+  <div class="bar-inner">
+    <span></span>
+    <div class="b-mid">
+    <div class="b-left">
+      <label class="speed" title="Speed"><svg class="sp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 17a8.5 8.5 0 1 1 15 0"/><path d="M12 13l3.5-3.5"/></svg><input type="range" id="rate" min="1" max="1.5" step="0.05" aria-label="Speed"><b id="rateLabel">1.00×</b></label>
+    </div>
+    <div class="controls">
+      <button class="btn" id="paraBack" title="Previous chapter (Shift + Left)" aria-label="Previous chapter"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zM20 6v12l-9-6z"/></svg></button>
+      <button class="btn" id="sentBack" title="Previous paragraph (Left)" aria-label="Previous paragraph"><svg viewBox="0 0 24 24"><path d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg></button>
+      <button class="btn play" id="playBtn" title="Play or pause (Space)" aria-label="Play"><svg viewBox="0 0 24 24" id="playIcon"><path d="M8 5v14l11-7z"/></svg></button>
+      <button class="btn" id="sentFwd" title="Next paragraph (Right)" aria-label="Next paragraph"><svg viewBox="0 0 24 24"><path d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z"/></svg></button>
+      <button class="btn" id="paraFwd" title="Next chapter (Shift + Right)" aria-label="Next chapter"><svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM4 6l9 6-9 6z"/></svg></button>
+      <button class="btn" id="stopBtn" title="Stop" aria-label="Stop"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button>
+    </div>
+    <select id="voiceSel" aria-label="Voice"></select>
+    </div>
+    <div class="b-right">
+      <span class="progress" id="progress"></span>
+    </div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="store.js"></script>
+<script src="google.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

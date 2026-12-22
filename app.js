@@ -1,0 +1,625 @@
+// BOWsReader: reading, listening, find, bookmarks and syncing.
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var S = window.Store, G = window.Google;
+
+  // ---------- state ----------
+  var books = [];          // [{docId, rev, book, label, chapters:[{id,title,num,text}]}]
+  var notes = S.blank();   // bookmarks, stars, reading place: shared between devices
+  var lib = { order: [], current: "", settings: { rate: 1 } };
+  var chapters = {};       // id -> {title, text, label, idx, bookmarks:[{i,s,label}], approved}
+  var sentences = [];      // {text, el, p}
+  var paraStart = [];
+  var idx = 0, curRange = null;
+  var playing = false, paused = false, editing = false;
+  var webVoices = [], synth = window.speechSynthesis || null, webMiss = 0;
+  var touched = false;     // true once the person has moved around since opening the app
+
+  function lsGet(k, d) { try { var v = localStorage.getItem("bows:" + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
+  function lsSet(k, v) { try { localStorage.setItem("bows:" + k, JSON.stringify(v)); } catch (e) {} }
+  function cur() { return chapters[lib.current]; }
+  function note(id) { return notes.ch[id] || (notes.ch[id] = {}); }
+
+  // ---------- saving ----------
+  var saveTimer = null, pushTimer = null, dirty = false;
+  function saveNotes() {
+    dirty = true;
+    clearTimeout(saveTimer); saveTimer = setTimeout(flushNotes, 400);
+    clearTimeout(pushTimer); pushTimer = setTimeout(pushNotes, 5000);
+  }
+  function flushNotes() { clearTimeout(saveTimer); return S.set("notes", notes).catch(function () { showNotice("This device could not save your place. Its storage may be full."); }); }
+  function saveChapter(id) {
+    var c = chapters[id], n = note(id), s = sentences[c.idx];
+    n.at = { i: c.idx, s: s ? s.text : "" }; n.atAt = Date.now(); saveNotes();
+  }
+  function saveBookmarks(id) { var n = note(id); n.bm = chapters[id].bookmarks; n.bmAt = Date.now(); saveNotes(); }
+
+  // ---------- text ----------
+  function splitSentences(p) {
+    var re = /[^.!?…]+(?:[.!?…]+["”’)\]]*|$)\s*/g;
+    var out = (p.match(re) || [p]).filter(function (s) { return s.trim(); });
+    return out.length ? out : [p];
+  }
+
+  function sentencesOfText(text) {
+    var out = [];
+    (text || "").split(/\n+/).forEach(function (p) { p = p.trim(); if (p) splitSentences(p).forEach(function (s) { out.push(s.replace(/\*/g, "").trim()); }); });
+    return out;
+  }
+  // Finds a remembered sentence again after the text has changed: same place, then same words, then same beginning.
+  function locate(arr, i, s, fallback) {
+    if (!s) return i < arr.length ? i : fallback;
+    if (arr[i] === s) return i;
+    var best = -1;
+    arr.forEach(function (x, k) { if (x === s && (best < 0 || Math.abs(k - i) < Math.abs(best - i))) best = k; });
+    if (best >= 0) return best;
+    var h = s.slice(0, 30);
+    arr.forEach(function (x, k) { if (h.length > 9 && x.indexOf(h) === 0 && (best < 0 || Math.abs(k - i) < Math.abs(best - i))) best = k; });
+    return best >= 0 ? best : fallback;
+  }
+
+  // Rebuilds the chapter list from the saved books and the shared notes.
+  function assemble() {
+    books.sort(function (a, b) { return a.book - b.book; });
+    var next = {}; lib.order = [];
+    books.forEach(function (b) {
+      b.chapters.forEach(function (c) {
+        var n = notes.ch[c.id] || {}, arr = null;
+        function list() { return arr || (arr = sentencesOfText(c.text)); }
+        var at = n.at ? locate(list(), n.at.i, n.at.s, Math.max(0, Math.min(n.at.i, list().length - 1))) : 0;
+        // A bookmark whose sentence is gone stays on the list, marked, instead of vanishing.
+        var bm = (n.bm || []).map(function (k) {
+          var i = locate(list(), k.i, k.s, -1);
+          return { i: i < 0 ? Math.min(k.i, Math.max(list().length - 1, 0)) : i, s: k.s, label: k.label, lost: i < 0 };
+        });
+        next[c.id] = { title: c.title, text: c.text, label: b.label, idx: at, bookmarks: bm, approved: !!n.star };
+        lib.order.push(c.id);
+      });
+    });
+    chapters = next;
+    if (!chapters[lib.current]) lib.current = chapters[notes.current] ? notes.current : lib.order[0] || "";
+    lib.settings.rate = notes.rate || 1;
+  }
+
+  // ---------- rendering ----------
+  function renderChapterList() {
+    var sel = $("chapterSel"), group = null, last = null; sel.innerHTML = "";
+    lib.order.forEach(function (id) {
+      var c = chapters[id];
+      if (c.label !== last) {
+        if (group) sel.appendChild(document.createElement("hr"));
+        group = document.createElement("optgroup"); group.label = c.label; sel.appendChild(group); last = c.label;
+      }
+      var o = document.createElement("option"); o.value = id; o.textContent = (c.approved ? "★ " : "") + c.title;
+      if (id === lib.current) o.selected = true; group.appendChild(o);
+    });
+  }
+  function paintStar() {
+    var c = cur(), h2 = $("chapterTitle"); h2.textContent = c.title;
+    if (c.approved) { var st = document.createElement("span"); st.className = "star"; st.textContent = "★ "; st.title = "Approved"; h2.insertBefore(st, h2.firstChild); }
+    var sb = $("starBtn"), t = c.approved ? "Approved. Tap to remove the star" : "Mark as approved";
+    sb.classList.toggle("on", c.approved); sb.title = t; sb.setAttribute("aria-label", t);
+  }
+  function build() {
+    var c = cur(), reader = $("reader"); reader.innerHTML = ""; paintStar();
+    sentences = []; paraStart = []; curRange = null;
+    c.text.split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean).forEach(function (p, pi) {
+      var el = document.createElement("p"); paraStart.push(sentences.length);
+      splitSentences(p).forEach(function (s) {
+        var span = document.createElement("span"); span.className = "s";
+        s.split(/(\*[^*]+\*)/).forEach(function (part) {
+          if (!part) return;
+          if (/^\*[^*]+\*$/.test(part)) { var em = document.createElement("em"); em.textContent = part.slice(1, -1); span.appendChild(em); }
+          else span.appendChild(document.createTextNode(part.replace(/\*/g, "")));
+        });
+        var i = sentences.length; span._i = i;
+        span.addEventListener("click", function () {
+          var sel = window.getSelection && window.getSelection();
+          if (sel && sel.toString().trim()) return;
+          touched = true; jump(i, playing);
+        });
+        sentences.push({ text: s.replace(/\*/g, "").trim(), el: span, p: pi }); el.appendChild(span);
+      });
+      reader.appendChild(el);
+    });
+    idx = Math.max(0, Math.min(c.idx || 0, sentences.length - 1));
+    paintBookmarks(); renderBmPanel(); mark(idx, false, true); refreshFind();
+  }
+  function paintBookmarks() {
+    var on = {}; cur().bookmarks.forEach(function (b) { if (!b.lost) on[b.i] = true; });
+    sentences.forEach(function (x, i) { x.el.classList.toggle("bm", !!on[i]); });
+  }
+  // One list for every chapter, in story order.
+  function renderBmPanel() {
+    var panel = $("bmPanel"), total = 0; panel.innerHTML = "";
+    lib.order.forEach(function (cid) {
+      var ch = chapters[cid], list = ch.bookmarks.slice().sort(function (a, b) { return a.i - b.i; });
+      if (!list.length) return;
+      total += list.length;
+      var h = document.createElement("div"); h.className = "bm-head"; h.textContent = ch.title; panel.appendChild(h);
+      list.forEach(function (b) {
+        var row = document.createElement("div"); row.className = "bm-row";
+        var go = document.createElement("button"); go.className = "go"; go.textContent = b.label + (b.lost ? " (this line has changed)" : "");
+        go.addEventListener("click", function () {
+          touched = true;
+          if (cid !== lib.current) { ch.idx = b.i; switchTo(cid); }
+          jump(b.i, false);
+        });
+        var x = document.createElement("button"); x.className = "x"; x.textContent = "×"; x.title = "Remove bookmark"; x.setAttribute("aria-label", "Remove bookmark");
+        x.addEventListener("click", function () {
+          ch.bookmarks = ch.bookmarks.filter(function (y) { return y.i !== b.i || y.s !== b.s; });
+          saveBookmarks(cid); if (cid === lib.current) paintBookmarks(); renderBmPanel();
+        });
+        row.appendChild(go); row.appendChild(x); panel.appendChild(row);
+      });
+    });
+    if (!total) { var e = document.createElement("div"); e.className = "empty"; e.textContent = "No bookmarks yet. Click a sentence, then press the bookmark button with the +."; panel.appendChild(e); }
+    var on = panel.classList.contains("on"), t = (on ? "Hide bookmarks" : "Bookmarks") + (total ? " (" + total + ")" : "");
+    $("showBmBtn").title = t; $("showBmBtn").setAttribute("aria-label", t); $("showBmBtn").classList.toggle("on", on);
+  }
+
+  function paraOf(i) { return sentences[i] ? sentences[i].p : 0; }
+
+  function mark(i, scroll, quiet) { markRange(i, i, scroll, quiet); }
+  function markRange(a, b, scroll, quiet) {
+    if (curRange) for (var k = curRange[0]; k <= curRange[1]; k++) if (sentences[k]) sentences[k].el.classList.remove("cur");
+    if (!sentences[a]) return;
+    for (var j = a; j <= b; j++) if (sentences[j]) sentences[j].el.classList.add("cur");
+    curRange = [a, b];
+    idx = a;
+    if (scroll && !(findOpen && hits.length && playing && !paused)) {
+      var el = sentences[a].el, r = el.getBoundingClientRect(), barH = document.querySelector(".bar").offsetHeight;
+      var topH = document.querySelector(".topbar").offsetHeight;
+      if (r.top < topH + 10 || r.bottom > window.innerHeight - barH - 20) el.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+    var c = cur();
+    if (c.idx !== a) { c.idx = a; if (!quiet) saveChapter(lib.current); }
+    $("progress").textContent = "¶ " + (paraOf(a) + 1) + "/" + paraStart.length + " · S " + (a + 1) + "/" + sentences.length;
+    $("progress").title = "Paragraph " + (paraOf(a) + 1) + " of " + paraStart.length + ", sentence " + (a + 1) + " of " + sentences.length;
+  }
+
+  function setIcon() {
+    $("playIcon").innerHTML = playing ? '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>';
+    $("playBtn").setAttribute("aria-label", playing ? "Pause" : "Play");
+    $("stopBtn").classList.toggle("on", playing);
+    syncMedia();
+  }
+
+  // ---------- headphone and lock-screen controls ----------
+  // Phones send headphone buttons to whatever page is playing sound, so a silent loop plays here while reading.
+  var silent = null, silentTriedData = false;
+  function silentBytes() {
+    var sr = 8000, n = sr * 10, buf = new ArrayBuffer(44 + n), v = new DataView(buf);
+    function s(o, str) { for (var i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); }
+    s(0, "RIFF"); v.setUint32(4, 36 + n, true); s(8, "WAVE"); s(12, "fmt ");
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, sr, true); v.setUint32(28, sr, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+    s(36, "data"); v.setUint32(40, n, true);
+    for (var i = 0; i < n; i++) v.setUint8(44 + i, 128);
+    return buf;
+  }
+  function silentDataUrl() {
+    var b = new Uint8Array(silentBytes()), str = "";
+    for (var i = 0; i < b.length; i += 4096) str += String.fromCharCode.apply(null, b.subarray(i, i + 4096));
+    return "data:audio/wav;base64," + btoa(str);
+  }
+  function getSilent() {
+    if (silent) return silent;
+    try {
+      silent = new Audio();
+      silent.loop = true; silent.preload = "auto"; silent.setAttribute("playsinline", "");
+      try { silent.src = URL.createObjectURL(new Blob([silentBytes()], { type: "audio/wav" })); }
+      catch (e) { silent.src = silentDataUrl(); silentTriedData = true; }
+      silent.addEventListener("error", function () {
+        if (silentTriedData) return; silentTriedData = true;
+        silent.src = silentDataUrl(); if (playing && !paused) silent.play().catch(function () {});
+      });
+    } catch (e) { silent = null; }
+    return silent;
+  }
+  function syncMedia() {
+    var on = playing && !paused;
+    var a = on ? getSilent() : silent;
+    if (a) {
+      if (on && a.paused) a.play().catch(function () {});
+      else if (!on && !a.paused) a.pause();
+    }
+    var ms = navigator.mediaSession; if (!ms) return;
+    try {
+      ms.playbackState = on ? "playing" : (playing || paused ? "paused" : "none");
+      if (window.MediaMetadata && lib && cur()) {
+        var t = cur().title || "Untitled";
+        if (!ms.metadata || ms.metadata.title !== t) ms.metadata = new MediaMetadata({ title: t, artist: "BOWsReader" });
+      }
+    } catch (e) {}
+  }
+  function mediaHandlers() {
+    var ms = navigator.mediaSession; if (!ms) return;
+    var h = {
+      play: function () { if (!(playing && !paused)) play(); },
+      pause: function () { if (playing && !paused) pause(); },
+      stop: function () { stop(); },
+      nexttrack: function () { stepPara(1); },
+      previoustrack: function () { stepPara(-1); }
+    };
+    Object.keys(h).forEach(function (k) { try { ms.setActionHandler(k, h[k]); } catch (e) {} });
+  }
+
+  function setStatus(t) { $("status").textContent = t || ""; }
+  function showNotice(t) { var n = $("notice"); n.textContent = t; n.classList.toggle("on", !!t); }
+
+  // ---------- voices ----------
+  // The voice is remembered per device, because every device has different ones.
+  function findWeb(n) { return webVoices.filter(function (v) { return v.name === n; })[0] || null; }
+  function webVoice() { return findWeb(lsGet("voice", "")) || bestWeb(); }
+  function renderVoices() {
+    var sel = $("voiceSel"); sel.innerHTML = "";
+    webVoices.forEach(function (v) { var o = document.createElement("option"); o.value = v.name; o.textContent = v.name; sel.appendChild(o); });
+    if (!webVoices.length) { var o = document.createElement("option"); o.textContent = synth ? "Loading voices…" : "No voices on this device"; sel.appendChild(o); }
+    var v = webVoice(); if (v) sel.value = v.name;
+  }
+  // Best device voice: Australian, then British, then American English; voices stored on the device first.
+  function bestWeb() {
+    if (!webVoices.length) return null;
+    var pref = ["en-au", "en-gb", "en-us"];
+    for (var p = 0; p < pref.length; p++) {
+      var m = webVoices.filter(function (v) { return (v.lang || "").replace("_", "-").toLowerCase() === pref[p]; });
+      if (m.length) return m.filter(function (v) { return v.localService; })[0] || m[0];
+    }
+    return webVoices[0];
+  }
+  function loadWebVoices() {
+    if (!synth) return;
+    var all = []; try { all = synth.getVoices() || []; } catch (e) {}
+    if (!all.length) return;
+    var en = all.filter(function (v) { return /^en/i.test(v.lang || ""); });
+    webVoices = (en.length ? en : all).slice().sort(function (a, b) { return (a.lang + " " + a.name).localeCompare(b.lang + " " + b.name); });
+    renderVoices();
+  }
+
+  function rangeFor(from) { return [from, sentences.length - 1]; }
+  // ---------- playback: browser voices ----------
+  var token = 0;
+  // Device voice, one sentence at a time. A watchdog moves on if the phone never reports the end of a sentence, so the reading cannot hang.
+  function webSpeak(i) {
+    if (!synth) { playing = false; setIcon(); setStatus("This browser has no built-in voices."); return; }
+    var rg = rangeFor(i); i = rg[0];
+    mark(i, true);
+    token++; var my = token, started = false, ended = false, t0 = Date.now();
+    synth.cancel();
+    var text = sentences[i].text;
+    var u = new SpeechSynthesisUtterance(text);
+    u.rate = lib.settings.rate;
+    var v = webVoice(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = "en-AU";
+    var maxMs = 4000 + text.length * 120 / (lib.settings.rate || 1);
+    var watch = setInterval(function () {
+      if (my !== token || ended) { clearInterval(watch); return; }
+      if (synth.speaking) started = true;
+      var el = Date.now() - t0;
+      if (el > maxMs && !synth.speaking) next();
+      else if (el > maxMs * 3) { synth.cancel(); next(); }
+    }, 1000);
+    function next() {
+      if (ended) return; ended = true; clearInterval(watch);
+      if (my !== token || !playing || paused) return;
+      webMiss = started ? 0 : webMiss + 1;
+      if (webMiss >= 3) { webMiss = 0; playing = false; setIcon(); setStatus("The device voice is not speaking. Press play to try again, or pick another voice."); return; }
+      if (idx < sentences.length - 1) webSpeak(idx + 1);
+      else { playing = false; setIcon(); autoNext(); }
+    }
+    u.onstart = function () { started = true; };
+    u.onend = next;
+    u.onerror = function (e) {
+      if (my !== token) return;
+      if (e && (e.error === "interrupted" || e.error === "canceled")) return;
+      ended = true; clearInterval(watch); playing = false; paused = false; setIcon();
+      setStatus("The device voice stopped" + (e && e.error ? " (" + e.error + ")" : "") + ". Press play to continue from the highlight.");
+    };
+    setTimeout(function () { if (my === token && playing && !paused) synth.speak(u); }, 60);
+  }
+
+  // ---------- transport ----------
+  function stopAll() { token++; if (synth) synth.cancel(); }
+  function play() {
+    if (!synth) { setStatus("This browser has no built-in voices."); return; }
+    touched = true; setStatus(""); stopAll(); webMiss = 0; playing = true; setIcon(); webSpeak(idx);
+  }
+  function pause() { stopAll(); playing = false; setIcon(); applyWaiting(); }
+  function stop() { pause(); }
+  function toggle() { if (playing) { pause(); setStatus("Paused. Press play to carry on from the highlight."); } else play(); }
+  function jump(i, start) {
+    i = Math.max(0, Math.min(i, sentences.length - 1));
+    if (playing || start) { stopAll(); playing = true; setIcon(); webSpeak(i); } else mark(i, true);
+  }
+  function stepPara(n) {
+    touched = true;
+    var p = paraOf(idx);
+    jump(n < 0 ? (idx > paraStart[p] ? paraStart[p] : paraStart[Math.max(p - 1, 0)]) : paraStart[Math.min(p + 1, paraStart.length - 1)], false);
+  }
+
+  // ---------- chapters ----------
+  function switchTo(id) {
+    stopAll(); playing = false; setIcon(); applyWaiting();
+    if (!chapters[id]) return;
+    lib.current = id; notes.current = id; notes.currentAt = Date.now(); saveNotes();
+    renderChapterList(); build(); window.scrollTo({ top: 0 });
+  }
+  function neighbour(n) { return lib.order[lib.order.indexOf(lib.current) + n] || null; }
+  function stepChapter(n) {
+    touched = true;
+    var id = neighbour(n), was = playing;
+    if (!id) { setStatus(n < 0 ? "This is the first chapter." : "This is the last chapter."); return; }
+    chapters[id].idx = 0; switchTo(id); if (was) play();
+  }
+  function autoNext() {
+    var id = neighbour(1);
+    if (!id) { setStatus("End of the last chapter."); return; }
+    chapters[id].idx = 0; switchTo(id); play(); setStatus("Now reading: " + chapters[id].title);
+  }
+
+  // Selecting text with the mouse or a finger highlights the sentence it starts in (when not reading).
+  var selTimer = null;
+  function selectFromSelection() {
+    if (editing || (playing && !paused)) return;
+    var s = window.getSelection && window.getSelection();
+    if (!s || !s.anchorNode || !s.toString().trim()) return;
+    var n = s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentNode;
+    var span = n && n.closest ? n.closest(".s") : null;
+    if (!span || typeof span._i !== "number" || span._i === idx) return;
+    touched = true; jump(span._i, false);
+  }
+  document.addEventListener("selectionchange", function () { clearTimeout(selTimer); selTimer = setTimeout(selectFromSelection, 400); });
+
+  // ---------- find in this chapter ----------
+  // Matches are painted with the CSS Highlight API, so the text itself is never changed (safe while editing).
+  var findOpen = false, hits = [], hitAt = 0;
+  // Straight and curly quotes match each other; every swap keeps the length, so positions stay true.
+  function plain(s) {
+    return s.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\u00a0/g, " ")
+      .replace(/[A-Z\u00c0-\u00de]/g, function (ch) { return ch.toLowerCase(); });
+  }
+  function collectHits(q) {
+    var out = [];
+    if (!q) return out;
+    var blocks = $("reader").children.length ? Array.prototype.slice.call($("reader").children) : [$("reader")];
+    blocks.forEach(function (block) {
+      var nodes = [], starts = [], text = "", n, w = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      while ((n = w.nextNode())) { nodes.push(n); starts.push(text.length); text += n.data; }
+      text = plain(text);
+      function at(pos, isEnd) {
+        var k = nodes.length - 1;
+        while (k > 0 && (isEnd ? starts[k] >= pos : starts[k] > pos)) k--;
+        return [nodes[k], pos - starts[k]];
+      }
+      for (var i = text.indexOf(q); i >= 0; i = text.indexOf(q, i + q.length)) {
+        var r = document.createRange(), a = at(i, false), b = at(i + q.length, true);
+        r.setStart(a[0], a[1]); r.setEnd(b[0], b[1]); out.push(r);
+      }
+    });
+    return out;
+  }
+  function paintFind() {
+    var n = hits.length, asked = findOpen && $("findInput").value.trim();
+    $("findCount").textContent = !asked ? "" : n ? (hitAt + 1) + " of " + n : "No matches";
+    $("findPrev").disabled = $("findNext").disabled = !n;
+    if (!window.CSS || !CSS.highlights || typeof Highlight === "undefined") return;
+    CSS.highlights.delete("find-all"); CSS.highlights.delete("find-now");
+    if (!n) return;
+    var all = new Highlight(), now = new Highlight(hits[hitAt]);
+    hits.forEach(function (r, i) { if (i !== hitAt) all.add(r); });
+    now.priority = 1;
+    CSS.highlights.set("find-all", all); CSS.highlights.set("find-now", now);
+  }
+  function showHit() {
+    paintFind();
+    if (!hits.length) return;
+    var r = hits[hitAt].getBoundingClientRect(), top = document.querySelector(".topbar").offsetHeight;
+    var bottom = (window.visualViewport ? window.visualViewport.height : window.innerHeight) - document.querySelector(".bar").offsetHeight;
+    if (r.top < top + 10 || r.bottom > bottom - 20) window.scrollBy(0, r.top - (top + (bottom - top) / 3));
+  }
+  // Recount after the chapter's text is redrawn or edited, without moving the page.
+  function refreshFind() {
+    if (!findOpen) return;
+    hits = collectHits(plain($("findInput").value.trim()));
+    hitAt = Math.min(hitAt, Math.max(hits.length - 1, 0));
+    paintFind();
+  }
+  function stepFind(n) {
+    if (!hits.length) return;
+    hitAt = (hitAt + n + hits.length) % hits.length;
+    showHit();
+  }
+  function openFind() {
+    findOpen = true;
+    if ($("bmPanel").classList.contains("on")) { $("bmPanel").classList.remove("on"); renderBmPanel(); }
+    $("findBar").classList.add("on"); $("findBtn").classList.add("on"); $("findBtn").setAttribute("aria-expanded", "true");
+    $("findInput").focus(); $("findInput").select();
+    refreshFind();
+  }
+  function closeFind() {
+    if (!findOpen) return;
+    var r = hits[hitAt];
+    findOpen = false; hits = []; hitAt = 0; paintFind();
+    $("findBar").classList.remove("on"); $("findBtn").classList.remove("on"); $("findBtn").setAttribute("aria-expanded", "false");
+    // While editing, leave the match selected so it can be typed over straight away.
+    if (editing && r) {
+      $("reader").focus({ preventScroll: true });
+      var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    } else $("findInput").blur();
+  }
+  $("findBtn").addEventListener("click", function () { findOpen ? closeFind() : openFind(); });
+  $("findClose").addEventListener("click", closeFind);
+  $("findNext").addEventListener("click", function () { stepFind(1); });
+  $("findPrev").addEventListener("click", function () { stepFind(-1); });
+  $("findInput").addEventListener("input", function () { hitAt = 0; refreshFind(); showHit(); });
+  $("findBar").addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { e.preventDefault(); closeFind(); }
+    else if (e.key === "Enter" && e.target === $("findInput")) { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); }
+  });
+  $("reader").addEventListener("input", refreshFind);
+
+  // ---------- syncing with Google ----------
+  var busy = false, waiting = false;
+  // New text never replaces a chapter while it is being read aloud; it is shown as soon as the reading stops.
+  function applyWaiting() { if (waiting && !playing) { waiting = false; show(); } }
+  function show() {
+    if (playing) { waiting = true; return; }
+    var y = window.scrollY, was = lib.current;
+    assemble();
+    if (!lib.order.length) { setup(); return; }
+    document.body.classList.remove("setup"); $("setup").hidden = true; $("book").hidden = false;
+    renderChapterList(); build(); applyRate(); if (was === lib.current) window.scrollTo({ top: y });
+  }
+  function explain(e) {
+    if (e && e.status === 401) return "Your Google sign-in has run out. Press the sync button to sign in again.";
+    if (e && (e.status === 403 || e.status === 404)) return "Google did not let the app open a manuscript. Use “Choose manuscripts” below to pick both again.";
+    if (!navigator.onLine) return "You are offline. Reading from the copy on this device.";
+    return "Google could not be reached. Reading from the copy on this device.";
+  }
+  function pullNotes() {
+    return G.readNotes().then(function (remote) {
+      var before = notes.currentAt, merged = S.merge(notes, remote || S.blank());
+      var changed = JSON.stringify(merged) !== JSON.stringify(notes);
+      dirty = !remote || JSON.stringify(S.merge(remote, S.blank())) !== JSON.stringify(S.merge(remote, merged));
+      notes = merged;
+      // Open where the other device left off, unless reading has already begun here.
+      if (!touched && !playing && merged.currentAt > before) lib.current = merged.current;
+      return changed;
+    });
+  }
+  function pushNotes() {
+    if (!dirty || busy || !G.signedIn() || !navigator.onLine) return;
+    busy = true;
+    pullNotes().then(function (changed) {
+      var sent = JSON.stringify(notes);
+      return (dirty ? G.writeNotes(JSON.parse(sent)) : Promise.resolve()).then(function () { dirty = JSON.stringify(notes) !== sent; flushNotes(); if (changed) show(); });
+    }).catch(function () { dirty = true; }).then(function () { busy = false; });
+  }
+  // Checks both manuscripts and downloads only the ones that changed.
+  function pullBooks() {
+    var old = books.reduce(function (a, b) { return a.concat(b.chapters); }, []), news = [];
+    return Promise.all(notes.docs.map(function (d) {
+      var have = books.filter(function (b) { return b.docId === d.id; })[0];
+      return G.docInfo(d.id).then(function (i) {
+        if (have && have.rev === i.revisionId) return have;
+        return G.docText(d.id).then(function (doc) {
+          var b = S.parseDoc(doc); b.docId = d.id; b.rev = doc.revisionId;
+          if (!b.chapters.length) { if (have) return have; var e = new Error("empty"); e.empty = doc.title; throw e; }
+          var was = {}; (have ? have.chapters : []).forEach(function (c) { was[c.id] = c.text; });
+          b.chapters.forEach(function (c) { if (have && was[c.id] !== c.text) news.push(c.title); });
+          return b;
+        });
+      });
+    })).then(function (all) {
+      var changed = JSON.stringify(all.map(function (b) { return b.docId + b.rev; })) !== JSON.stringify(books.map(function (b) { return b.docId + b.rev; }));
+      if (!changed) return { changed: false, news: news };
+      return S.set("books", all).then(function () {
+        S.carryRenames(notes, old, all.reduce(function (a, b) { return a.concat(b.chapters); }, []));
+        books = all; return { changed: true, news: news };
+      });
+    });
+  }
+  function sync() {
+    if (busy) return Promise.resolve();
+    if (!navigator.onLine) { showNotice(explain()); return Promise.resolve(); }
+    if (!G.signedIn()) { G.signIn(false); return Promise.resolve(); }
+    busy = true; setStatus("Checking the manuscripts…");
+    return G.rememberAccount().then(pullNotes).then(function (noteNews) {
+      if (!notes.docs.length) { busy = false; setStatus(""); setup(); return; }
+      return pullBooks().then(function (r) {
+        return (dirty ? G.writeNotes(notes) : Promise.resolve()).then(function () {
+          dirty = false; flushNotes(); showNotice("");
+          if (r.changed || noteNews || !lib.order.length) show();
+          setStatus(r.news.length ? "Updated: " + (r.news.length > 3 ? r.news.length + " chapters" : r.news.join(", ")) + "." : "Up to date.");
+          setTimeout(function () { if ($("status").textContent === "Up to date.") setStatus(""); }, 4000);
+        });
+      });
+    }).catch(function (e) {
+      setStatus("");
+      if (e && e.empty) showNotice("“" + e.empty + "” has no chapter titles in the Heading 1 style, so it cannot be split into chapters.");
+      else if (lib.order.length) showNotice(explain(e)); else setup(explain(e));
+    }).then(function () { busy = false; });
+  }
+  function choose() {
+    if (!G.signedIn()) { try { sessionStorage.setItem("bows:pick", "1"); } catch (e) {} G.signIn(false); return; }
+    G.pick().then(function (files) {
+      if (!files.length) return;
+      var docs = files.filter(function (f) { return f.type !== "application/json"; }), extra = files.filter(function (f) { return f.type === "application/json"; });
+      if (docs.length) { notes.docs = docs.map(function (d) { return { id: d.id, name: d.name }; }); notes.docsAt = Date.now(); dirty = true; }
+      // A notes file from the earlier reader can be picked too; it brings its stars and bookmarks.
+      return Promise.all(extra.map(function (f) { return G.fileJson(f.id).then(function (o) { if (o && o.v === 1 && o.ch) { notes = S.merge(notes, o); dirty = true; } }); })).then(sync);
+    }).catch(function () { showNotice("The Google file chooser could not open. Check your connection and try again."); });
+  }
+
+  // ---------- first visit ----------
+  function setup(problem) {
+    document.body.classList.add("setup"); $("book").hidden = true; $("setup").hidden = false;
+    var t = $("setupTitle"), p = $("setupText"), b = $("setupBtn"); b.hidden = false;
+    if (!G.ready()) { t.textContent = "Almost ready"; p.textContent = "The Google connection has not been set up yet."; b.hidden = true; }
+    else if (!G.signedIn()) { t.textContent = "Welcome"; p.textContent = problem || "Sign in with the Google account that holds the manuscripts."; b.textContent = "Sign in with Google"; b.onclick = function () { G.signIn(false); }; }
+    else if (problem) { t.textContent = "Something went wrong"; p.textContent = problem; b.textContent = "Choose manuscripts"; b.onclick = choose; }
+    else { t.textContent = "Choose your manuscripts"; p.textContent = "Pick both books in the list that opens. The app can open only the files you pick here."; b.textContent = "Choose manuscripts"; b.onclick = choose; }
+  }
+
+  // ---------- wiring ----------
+  $("chapterSel").addEventListener("change", function () { touched = true; switchTo(this.value); });
+  $("refreshBtn").addEventListener("click", sync);
+  $("pickBtn").addEventListener("click", choose);
+  var sure = false;
+  $("forgetBtn").addEventListener("click", function () {
+    var b = this;
+    if (!sure) { sure = true; b.textContent = "Press again to remove"; setTimeout(function () { sure = false; b.textContent = "Remove the books from this device"; }, 4000); return; }
+    stop(); clearTimeout(saveTimer); clearTimeout(pushTimer);
+    S.clear().then(function () { G.forget(); location.reload(); });
+  });
+  $("starBtn").addEventListener("click", function () {
+    var c = cur(), n = note(lib.current); c.approved = !c.approved; n.star = c.approved; n.starAt = Date.now(); saveNotes();
+    paintStar(); renderChapterList(); setStatus(c.approved ? "Marked as approved." : "Star removed.");
+  });
+  $("playBtn").addEventListener("click", toggle);
+  $("stopBtn").addEventListener("click", stop);
+  $("sentBack").addEventListener("click", function () { stepPara(-1); });
+  $("sentFwd").addEventListener("click", function () { stepPara(1); });
+  $("paraBack").addEventListener("click", function () { stepChapter(-1); });
+  $("paraFwd").addEventListener("click", function () { stepChapter(1); });
+  $("addBmBtn").addEventListener("click", function () {
+    var c = cur(), s = sentences[idx]; if (!s || c.bookmarks.some(function (b) { return b.i === idx && !b.lost; })) return;
+    var words = s.text.split(/\s+/);
+    c.bookmarks.push({ i: idx, s: s.text, label: "¶" + (paraOf(idx) + 1) + "  " + words.slice(0, 9).join(" ") + (words.length > 9 ? "…" : "") });
+    saveBookmarks(lib.current); paintBookmarks(); renderBmPanel(); setStatus("Bookmark added.");
+  });
+  $("showBmBtn").addEventListener("click", function () { closeFind(); $("bmPanel").classList.toggle("on"); renderBmPanel(); });
+  function applyRate() { var v = Math.max(1, Math.min(1.5, lib.settings.rate || 1)); lib.settings.rate = v; $("rate").value = v; $("rateLabel").textContent = v.toFixed(2) + "×"; }
+  $("rate").addEventListener("input", function () { lib.settings.rate = +this.value; $("rateLabel").textContent = (+this.value).toFixed(2) + "×"; });
+  $("rate").addEventListener("change", function () { notes.rate = lib.settings.rate; notes.rateAt = Date.now(); saveNotes(); if (playing) webSpeak(idx); });
+  $("voiceSel").addEventListener("change", function () { lsSet("voice", this.value); if (playing) webSpeak(idx); });
+  document.addEventListener("keydown", function (e) {
+    if (!cur() || document.body.classList.contains("setup") || (e.target && /input|select|textarea|button/i.test(e.target.tagName) && !(e.target.tagName === "BUTTON" && /^Arrow/.test(e.key)))) return;
+    if (e.code === "Space") { e.preventDefault(); toggle(); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); e.shiftKey ? stepChapter(-1) : stepPara(-1); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); e.shiftKey ? stepChapter(1) : stepPara(1); }
+  });
+  // Leaving the app saves the place at once; coming back checks for new text.
+  var lastCheck = Date.now();
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) { flushNotes(); pushNotes(); }
+    else if (G.signedIn() && navigator.onLine && !playing && Date.now() - lastCheck > 60000) { lastCheck = Date.now(); sync(); }
+  });
+
+  // ---------- start ----------
+  mediaHandlers(); loadWebVoices(); renderVoices();
+  if (synth) { try { synth.onvoiceschanged = loadWebVoices; } catch (e) {} }
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+  var answer = G.takeAnswer();
+  Promise.all([S.get("books"), S.get("notes")]).then(function (r) {
+    books = r[0] || []; notes = S.merge(S.blank(), r[1]); lib.current = notes.current;
+    if (books.length) show(); else setup(answer === "failed" ? "The Google sign-in did not finish. Please allow both permissions and try again." : "");
+  }, function () { setup("This browser is blocking storage, so the books cannot be kept on this device."); }).then(function () {
+    var wantPick = false; try { wantPick = sessionStorage.getItem("bows:pick") === "1"; sessionStorage.removeItem("bows:pick"); } catch (e) {}
+    if (G.signedIn()) { if (wantPick) choose(); else sync(); }
+    else if (G.canTrySilent()) G.signIn(true);
+    else if (books.length && navigator.onLine && G.ready()) setStatus("Press the sync button to check for new text.");
+  });
+})();
