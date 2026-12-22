@@ -221,3 +221,5 @@ main h2 { font-family: Literata, Georgia, serif; font-weight: 600; font-size: 14
 .foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 14px 0; }
 [hidden] { display: none !important; }
 body.setup .row1 select, body.setup #starBtn, body.setup .row2, body.setup .bar, body.setup .foot { display: none; }
+.card .hint { margin-top: 22px; }
+.card .hint a { color: inherit; }
