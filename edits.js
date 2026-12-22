@@ -64,7 +64,8 @@ window.Edits = (function () {
   function apply(base, list) {
     var spots = [], state = (list || []).map(function (e) {
       var o = find(base, e.o, e.i), n = find(base, e.n, e.i);
-      if (n >= 0 && Math.abs(n - e.i) < 30 && (o < 0 || (e.n.length > e.o.length && o >= n && o < n + e.n.length))) return "done";
+      // Where the same paragraph occurs more than once, the one nearest the edit’s own place counts.
+      if (n >= 0 && Math.abs(n - e.i) < 30 && (o < 0 || Math.abs(n - e.i) < Math.abs(o - e.i) || (e.n.length > e.o.length && o >= n && o < n + e.n.length))) return "done";
       if (o < 0) return e.n.length ? "lost" : "done";
       if (spots.some(function (s) { return o < s[1] && o + e.o.length > s[0]; })) return "lost";
       spots.push([o, o + e.o.length, e]); return "on";
@@ -73,7 +74,7 @@ window.Edits = (function () {
     spots.sort(function (a, b) { return b[0] - a[0]; }).forEach(function (s) { Array.prototype.splice.apply(out, [s[0], s[1] - s[0]].concat(s[2].n)); });
     spots.reverse(); var shift = 0;
     spots.forEach(function (s) { s[2].n.forEach(function (p, k) { if (s[2].o.indexOf(p) < 0) marks.push(s[0] + shift + k); }); if (!s[2].n.length) marks.push(Math.max(0, s[0] + shift - 1)); shift += s[2].n.length - s[2].o.length; });
-    return { paras: out, state: state, marks: marks };
+    return { paras: out, state: state, marks: marks, at: spots.map(function (s) { return [s[2], s[0]]; }) };
   }
 
   // ---------- writing into the Google Doc ----------

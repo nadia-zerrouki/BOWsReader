@@ -17,6 +17,14 @@ No book text, character names, document IDs or audio are stored in this reposito
 - `sw.js`, `manifest.webmanifest`, icons: make it installable and available offline
 - `privacy.html`, `terms.html`: public pages
 
+## How it works
+
+- Google permissions are limited to files picked in the app or made by it (`drive.file`) and its own notes (`drive.appdata`).
+- Each Heading 1 in a document starts a chapter. The book number comes from the document's name ("Book 1", "Book 2").
+- Notes, edits, voices and the list of audio live in hidden files in the user's own Google account: `notes.json` and `audio.json`.
+- Audio is one MP3 per chapter. Its sentence list is stored inside the file, so highlighting stays exact.
+- This site shares its web address with other apps, so all storage names start with `bows`.
+
 ## Tests
 
 Made-up text and a pretend Google (`tests/harness.py`). They need `pip install playwright`.

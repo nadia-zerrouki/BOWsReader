@@ -71,7 +71,7 @@
     books.forEach(function (b) {
       b.chapters.forEach(function (c) {
         var n = notes.ch[c.id] || {}, arr = null, text = c.text, over = null;
-        if (n.ed && n.ed.length) { over = E.apply(E.paras(c.text), n.ed); text = over.paras.join("\n"); }
+        if (n.ed && n.ed.length) { over = E.apply(E.paras(c.text), n.ed); text = over.paras.join("\n"); over.at.forEach(function (x) { x[0].i = x[1]; }); }
         function list() { return arr || (arr = sentencesOfText(text)); }
         var at = n.at ? locate(list(), n.at.i, n.at.s, Math.max(0, Math.min(n.at.i, list().length - 1))) : 0;
         // A bookmark whose sentence is gone stays on the list, marked, instead of vanishing.
@@ -677,7 +677,7 @@
     var x = trying && window.VOICES.filter(function (y) { return y.id === trying.id; })[0], ask = $("voiceAsk"); ask.hidden = !x || phone; if (!x) return;
     var n = v.narrators[trying.i], mine = lib.order.filter(function (id) { return A.narratorOf(v, id, chapters[id].text) === trying.i; }), made = mine.filter(function (id) { return A.has(id); }).length, others = v.narrators.filter(function (y, i) { return i !== trying.i; }).map(whoIs), p = ask.querySelector("p"), b = document.createElement("b");
     b.textContent = "Use " + x.name + " for " + whoIs(n) + "?"; p.textContent = ""; p.appendChild(b);
-    p.appendChild(document.createTextNode(" " + (made ? made + " of " + whoIs(n) + "’s " + mine.length + " chapters already " + (made === 1 ? "has" : "have") + " audio. That audio will be out of date until you press Update audio." : "None of " + whoIs(n) + "’s " + mine.length + " chapters has audio yet, so nothing has to be made again.") + (others.length ? " " + others.join(" and ") + "’s chapters stay as they are." : "")));
+    p.appendChild(document.createTextNode(" " + (made ? made + " of " + whoIs(n) + "’s " + mine.length + " chapters already " + (made === 1 ? "has" : "have") + " audio. That audio will be out of date until you press Update audio." : "None of " + whoIs(n) + "’s chapters has audio yet, so nothing has to be made again.") + (others.length ? " " + others.join(" and ") + "’s chapters stay as they are." : "")));
     $("voiceUse").textContent = "Use " + x.name; $("voiceKeep").textContent = "Keep " + voiceOf(n);
   }
   async function hearVoice(voice, i) {
@@ -929,14 +929,15 @@
     var news = [], docs = {}, told = { yes: 0, no: 0, other: 0 }, change = false;
     lib.order.forEach(function (id) {
       var c = chapters[id], n = notes.ch[id] || {}; if (!c.over) return;
-      n.ed.forEach(function (e, k) { var b = books.filter(function (x) { return x.docId === c.docId; })[0]; (docs[c.docId] || (docs[c.docId] = { rev: b.rev, list: [], ask: false })).list.push({ id: id, e: e, st: c.over.state[k] }); if (e.sg && e.sg.length && c.over.state[k] !== "done" && e.rv !== b.rev) docs[c.docId].ask = true; });
+      n.ed.forEach(function (e, k) { var b = books.filter(function (x) { return x.docId === c.docId; })[0]; (docs[c.docId] || (docs[c.docId] = { rev: b.rev, list: [], ask: false })).list.push({ id: id, e: e, st: c.over.state[k] }); if (e.sg && e.sg.length && e.rv !== b.rev) docs[c.docId].ask = true; });
     });
     return Object.keys(docs).reduce(function (p, docId) {
       var d = docs[docId];
       return p.then(function () { return d.ask ? E.open(docId) : null; }).then(function (o) {
         d.list.forEach(function (x) {
           var gone = o && x.e.sg && x.e.sg.length && !x.e.sg.some(function (s) { return o.ids[s]; });
-          if (x.st !== "done" && !gone) { if (o && x.e.sg) x.e.rv = o.rev; return; }
+          var open = x.e.sg && x.e.sg.length && !gone;   // a suggestion that is still open is not settled, whatever the text looks like
+          if (open || (x.st !== "done" && !gone)) { if (o && x.e.sg) x.e.rv = o.rev; return; }
           var n = note(x.id); n.ed = n.ed.filter(function (y) { return y !== x.e; }); n.edAt = Date.now(); change = true;
           told[x.st === "done" ? "yes" : x.st === "on" ? "no" : "other"]++;
           news.push({ k: x.st === "done" ? "yes" : x.st === "on" ? "no" : "other", t: chapters[x.id].title, s: said(x.e) });

@@ -67,4 +67,10 @@ with sync_playwright() as p:
         with c.expect_page() as new: g.click('#logoMenu >> text=' + name)
         q = new.value; q.wait_for_load_state(); check(name + ' opens', name.lower() in q.url and 'BOWsReader' in q.inner_text('h1'), q.url); q.close(); g.click('#logoBtn')
     g.click('text=Clear device'); check('clear asks again', g.is_visible('text=Press again to clear')); g.keyboard.press('Escape'); g.click('#logoBtn'); g.click('#audioBtn'); check('audio panel opens', g.is_visible('#audioPanel') and not g.is_visible('#logoMenu')); g.click('#audioClose'); check('and closes', not g.is_visible('#audioPanel'))
+    # the same paragraph three times: accepting or declining one is reported rightly and leaves the others alone
+    D2 = Paper('Manuscript - Book 1 - Test', [('Chapter 1 – Twins', ['I nodded.', 'He left.', 'I nodded.', 'She left.', 'I nodded.'])]); G.docs = {'b1': D2}; G.app.clear(); c9, z = device(); start(z, True)
+    for yes, word in ((True, 'Accepted'), (False, 'Declined')):
+        z.click('#editBtn'); z.evaluate("(()=>{const n=reader.children[2].firstChild,r=document.createRange();r.setStart(n,2);r.setEnd(n,8);reader.focus();const s=getSelection();s.removeAllRanges();s.addRange(r)})()"); z.keyboard.type('agreed'); z.click('#saveEditBtn'); z.wait_for_timeout(1500); D2.settle(yes, D2.ids()[0]); z.click('#refreshBtn'); z.wait_for_timeout(1500)
+        want = ['I nodded.', 'He left.', 'I agreed.' if yes else 'I nodded.', 'She left.', 'I nodded.']; check('repeated paragraph, ' + word.lower(), word in z.inner_text('#settled') and paras(z) == want and not z.is_visible('#editTag'), [z.inner_text('#settled').replace(chr(10), ' '), paras(z)]); z.click('#settled .ibtn')
+        if yes: i = next(k for k, x in enumerate(D2.d) if ''.join(y['c'] for y in D2.d[k:k + 6]) == 'agreed'); D2.d[i:i + 6] = [dict(c=x, it=False) for x in 'nodded']; D2.rev += 1; z.click('#refreshBtn'); z.wait_for_timeout(1500)
 print('FAILED: ' + ', '.join(bad) if bad else 'all passed'); sys.exit(bool(bad))
