@@ -560,6 +560,46 @@
     }).catch(function () { showNotice("The Google file chooser could not open. Check your connection and try again."); });
   }
 
+  // ---------- bringing notes over from the earlier reader ----------
+  // A link ending in #bring=STARS~BOOKMARKS lists them by position only: "1-13" is Book 1 Chapter 13 (0 is the
+  // opening), "1-13-63" is a sentence in it. Nothing is added until the button is pressed.
+  function readBring() {
+    var m = /^#bring=([\d_~-]+)$/.exec(location.hash), raw = m && m[1];
+    try {
+      if (m) { sessionStorage.setItem("bows:bring", raw); history.replaceState(null, "", location.pathname); }
+      raw = raw || sessionStorage.getItem("bows:bring");
+    } catch (e) {}
+    if (!raw) return null;
+    var p = raw.split("~"), list = function (s) { return (s || "").split("_").filter(Boolean).map(function (x) { return x.split("-"); }); };
+    return { stars: list(p[0]).map(function (x) { return x[0] + ":" + x[1]; }), bm: list(p[1]).map(function (x) { return { c: x[0] + ":" + x[1], i: +x[2] }; }) };
+  }
+  function offerBring() {
+    var o = readBring(); if (!o || !lib.order.length) return;
+    var byNum = {};
+    books.forEach(function (b) { b.chapters.forEach(function (c) { byNum[b.book + ":" + (c.num === null ? "0" : c.num)] = c.id; }); });
+    var stars = o.stars.map(function (k) { return byNum[k]; }).filter(function (id) { return id && !chapters[id].approved; });
+    var marks = o.bm.map(function (b) {
+      var id = byNum[b.c], s = id && sentencesOfText(chapters[id].text)[b.i];
+      if (!s || chapters[id].bookmarks.some(function (x) { return x.s === s; })) return null;
+      return { id: id, i: b.i, s: s, label: s.split(/\s+/).slice(0, 9).join(" ") + (s.split(/\s+/).length > 9 ? "…" : "") };
+    }).filter(Boolean);
+    var n = $("notice"); n.textContent = ""; n.classList.add("on");
+    function done(t) { try { sessionStorage.removeItem("bows:bring"); } catch (e) {} showNotice(""); setStatus(t); }
+    if (!stars.length && !marks.length) { done("Your stars and bookmarks are already here."); return; }
+    n.appendChild(document.createTextNode("Bring over " + stars.length + " stars and " + marks.length + " bookmarks from the earlier reader? "));
+    var yes = document.createElement("button"); yes.className = "primary"; yes.textContent = "Bring them over"; n.appendChild(yes);
+    n.appendChild(document.createTextNode(" "));
+    var no = document.createElement("button"); no.className = "ghost"; no.textContent = "Not now"; n.appendChild(no);
+    no.addEventListener("click", function () { done(""); });
+    yes.addEventListener("click", function () {
+      var now = Date.now();
+      stars.forEach(function (id) { var x = note(id); x.star = true; x.starAt = now; chapters[id].approved = true; });
+      marks.forEach(function (b) { var id = b.id, x = note(id); chapters[id].bookmarks.push({ i: b.i, s: b.s, label: b.label }); x.bm = chapters[id].bookmarks; x.bmAt = now; });
+      saveNotes(); if (playing) { renderChapterList(); paintStar(); renderBmPanel(); } else show();
+      done("Added " + stars.length + " stars and " + marks.length + " bookmarks.");
+    });
+  }
+
   // ---------- first visit ----------
   function working() {
     document.body.classList.add("setup"); $("book").hidden = true; $("setup").hidden = false;
@@ -614,6 +654,7 @@
     else if (e.key === "ArrowLeft") { e.preventDefault(); e.shiftKey ? stepChapter(-1) : stepPara(-1); }
     else if (e.key === "ArrowRight") { e.preventDefault(); e.shiftKey ? stepChapter(1) : stepPara(1); }
   });
+  window.addEventListener("hashchange", function () { if (/^#bring=/.test(location.hash)) offerBring(); });
   // Leaving the app saves the place at once; coming back checks for new text.
   var lastCheck = Date.now();
   document.addEventListener("visibilitychange", function () {
@@ -626,6 +667,7 @@
   if (synth) { try { synth.onvoiceschanged = loadWebVoices; } catch (e) {} }
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+  readBring();
   var answer = G.takeAnswer();
   Promise.all([S.get("books"), S.get("notes")]).then(function (r) {
     books = r[0] || []; notes = S.merge(S.blank(), r[1]); lib.current = notes.current;
@@ -633,8 +675,9 @@
     if (books.length) show(); else setup(answer === "failed" ? "The Google sign-in did not finish. Please allow both permissions and try again." : answer === "not-picked" ? "No files were chosen. Try again, or use the other file window." : "");
   }, function () { setup("This browser is blocking storage, so the books cannot be kept on this device."); }).then(function () {
     var wantPick = false; try { wantPick = sessionStorage.getItem("bows:pick") === "1"; sessionStorage.removeItem("bows:pick"); } catch (e) {}
-    if (G.signedIn()) { if (wantPick) chooseHere(); else if (answer !== "not-picked") sync(); }
+    if (G.signedIn()) { if (wantPick) chooseHere(); else if (answer !== "not-picked") { sync().then(offerBring); return; } }
     else if (G.canTrySilent()) G.signIn(true);
     else if (books.length && navigator.onLine && G.ready()) setStatus("Press the sync button to check for new text.");
+    offerBring();
   });
 })();
