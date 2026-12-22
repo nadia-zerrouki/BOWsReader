@@ -26,3 +26,5 @@ No book text is stored in this repository.
 
 ## Tests
 `tests/test_audio.py` runs the app against a pretend Google and a made-up book. Set `VOICE_CDN` to a `node_modules` folder holding kokoro-js, phonemizer, @breezystack/lamejs and @huggingface/transformers 3.5.1, and `VOICE_MODEL` to a folder with the Kokoro ONNX files.
+
+`edits.js` turns edits made in the app into Google Docs suggestions. `tests/test_edits.js` checks it with random edits (`node`), `tests/test_editing.py` checks the whole flow, `tests/test_offer.py` the narrator offer.

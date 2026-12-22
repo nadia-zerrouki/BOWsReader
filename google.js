@@ -87,6 +87,12 @@ window.Google = (function () {
   function docInfo(id) { return json(DOCS + encodeURIComponent(id) + MODE + "title,revisionId"); }
   function docText(id) { return json(DOCS + encodeURIComponent(id) + MODE + encodeURIComponent(FIELDS)); }
 
+  // The same document with everyone's pending suggestions in place, which gives the true positions for writing.
+  function docInline(id) { return json(DOCS + encodeURIComponent(id) + "?includeTabsContent=true&suggestionsViewMode=SUGGESTIONS_INLINE&fields=" + encodeURIComponent("revisionId,tabs(tabProperties(tabId),documentTab(body(content(paragraph(paragraphStyle(namedStyleType),elements(startIndex,textRun(content,textStyle(italic),suggestedInsertionIds,suggestedDeletionIds,suggestedTextStyleChanges)))))))")); }
+  function docWrite(id, body) { return json(DOCS + encodeURIComponent(id) + ":batchUpdate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); }
+  function createDoc(name) { return json(FILES + "?fields=id", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name, mimeType: "application/vnd.google-apps.document" }) }).then(function (f) { return f.id; }); }
+  function bin(id) { return json(FILES + "/" + encodeURIComponent(id) + "?fields=id", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ trashed: true }) }); }
+
   function loadPicker() {
     return new Promise(function (ok, no) {
       function go() { window.gapi.load("picker", { callback: ok, onerror: no }); }
@@ -149,6 +155,6 @@ window.Google = (function () {
   function download(id) { return call(FILES + "/" + encodeURIComponent(id) + "?alt=media").then(function (r) { return r.arrayBuffer(); }); }
   function minutesLeft() { return token ? (expires - Date.now()) / 60000 : 0; }
   return { ready: ready, signIn: signIn, choosePage: choosePage, takePicked: takePicked, takeAnswer: takeAnswer, signedIn: signedIn, canTrySilent: canTrySilent, forget: forget, rememberAccount: rememberAccount,
-    docInfo: docInfo, docText: docText, pick: pick, fileJson: fileJson, readNotes: readNotes, writeNotes: writeNotes, readApp: readApp, writeApp: writeApp,
+    docInfo: docInfo, docText: docText, docInline: docInline, docWrite: docWrite, createDoc: createDoc, bin: bin, pick: pick, fileJson: fileJson, readNotes: readNotes, writeNotes: writeNotes, readApp: readApp, writeApp: writeApp,
     fileAlive: fileAlive, createFolder: createFolder, upload: upload, download: download, minutesLeft: minutesLeft };
 })();

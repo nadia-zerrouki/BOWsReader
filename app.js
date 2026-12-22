@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var S = window.Store, G = window.Google, A = window.ChapterAudio;
+  var S = window.Store, G = window.Google, A = window.ChapterAudio, E = window.Edits;
 
   // ---------- state ----------
   var books = [];          // [{docId, rev, book, label, chapters:[{id,title,num,text}]}]
@@ -70,15 +70,16 @@
     var next = {}; lib.order = [];
     books.forEach(function (b) {
       b.chapters.forEach(function (c) {
-        var n = notes.ch[c.id] || {}, arr = null;
-        function list() { return arr || (arr = sentencesOfText(c.text)); }
+        var n = notes.ch[c.id] || {}, arr = null, text = c.text, over = null;
+        if (n.ed && n.ed.length) { over = E.apply(E.paras(c.text), n.ed); text = over.paras.join("\n"); }
+        function list() { return arr || (arr = sentencesOfText(text)); }
         var at = n.at ? locate(list(), n.at.i, n.at.s, Math.max(0, Math.min(n.at.i, list().length - 1))) : 0;
         // A bookmark whose sentence is gone stays on the list, marked, instead of vanishing.
         var bm = (n.bm || []).map(function (k) {
           var i = locate(list(), k.i, k.s, -1);
           return { i: i < 0 ? Math.min(k.i, Math.max(list().length - 1, 0)) : i, s: k.s, label: k.label, lost: i < 0 };
         });
-        next[c.id] = { id: c.id, book: b.book, num: c.num, title: c.title, text: c.text, label: b.label, idx: at, bookmarks: bm, approved: !!n.star };
+        next[c.id] = { id: c.id, book: b.book, num: c.num, title: c.title, text: text, base: c.text, docId: b.docId, over: over, label: b.label, idx: at, bookmarks: bm, approved: !!n.star };
         lib.order.push(c.id);
       });
     });
@@ -110,13 +111,14 @@
     var c = cur(), reader = $("reader"); reader.innerHTML = ""; paintStar();
     sentences = []; paraStart = []; curRange = null; linked = null;
     c.text.split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean).forEach(function (p, pi) {
-      var el = document.createElement("p"); paraStart.push(sentences.length);
+      var el = document.createElement("p"), it = false, pairs = (p.match(/\*/g) || []).length % 2 === 0; paraStart.push(sentences.length);
       splitSentences(p).forEach(function (s) {
         var span = document.createElement("span"); span.className = "s";
-        s.split(/(\*[^*]+\*)/).forEach(function (part) {
+        // Italics can run over several sentences, so they are carried from one to the next.
+        s.split("*").forEach(function (part, k) {
+          if (k && pairs) it = !it;
           if (!part) return;
-          if (/^\*[^*]+\*$/.test(part)) { var em = document.createElement("em"); em.textContent = part.slice(1, -1); span.appendChild(em); }
-          else span.appendChild(document.createTextNode(part.replace(/\*/g, "")));
+          if (it) { var em = document.createElement("em"); em.textContent = part; span.appendChild(em); } else span.appendChild(document.createTextNode(part));
         });
         var i = sentences.length; span._i = i;
         span.addEventListener("click", function () {
@@ -129,7 +131,8 @@
       reader.appendChild(el);
     });
     idx = Math.max(0, Math.min(c.idx || 0, sentences.length - 1));
-    paintBookmarks(); renderBmPanel(); mark(idx, false, true); refreshFind(); renderAudio(); readyAudio();
+    if (c.over) c.over.marks.forEach(function (k) { if (reader.children[k]) reader.children[k].classList.add("ed"); });
+    paintBookmarks(); renderBmPanel(); mark(idx, false, true); refreshFind(); renderEdits(); renderAudio(); readyAudio();
   }
   function paintBookmarks() {
     var on = {}; cur().bookmarks.forEach(function (b) { if (!b.lost) on[b.i] = true; });
@@ -539,9 +542,9 @@
   // ---------- syncing with Google ----------
   var busy = false, waiting = false;
   // New text never replaces a chapter while it is being read aloud; it is shown as soon as the reading stops.
-  function applyWaiting() { if (waiting && !playing) { waiting = false; show(); } }
+  function applyWaiting() { if (waiting && !playing && !editing) { waiting = false; show(); } }
   function show() {
-    if (playing) { waiting = true; return; }
+    if (playing || editing) { waiting = true; return; }
     var y = window.scrollY, was = lib.current;
     assemble();
     if (!lib.order.length) { setup(); return; }
@@ -600,7 +603,7 @@
     });
   }
   function sync() {
-    if (busy) return Promise.resolve();
+    if (busy || editing) return Promise.resolve();
     if (!navigator.onLine) { showNotice(explain()); return Promise.resolve(); }
     if (!G.signedIn()) { G.signIn(false); return Promise.resolve(); }
     busy = true; setStatus("Checking the manuscripts…");
@@ -616,7 +619,7 @@
           if (r.changed || noteNews || !lib.order.length) show();
           setStatus(r.news.length ? "Updated: " + (r.news.length > 3 ? r.news.length + " chapters" : r.news.join(", ")) + "." : "Up to date.");
           setTimeout(function () { if ($("status").textContent === "Up to date.") setStatus(""); }, 4000);
-          pullAudio();
+          pullAudio(); settle().then(sendEdits);
         });
       });
     }).catch(function (e) {
@@ -680,6 +683,7 @@
     return new Promise(function () {
       (function look() {
         if (!making) return;
+        if (editing) { setTimeout(look, 2000); return; }
         if (playing) { progress("Pause the reading for a moment so the app can renew its Google sign-in.", 0); setTimeout(look, 2000); return; }
         if (!navigator.onLine) { progress("Waiting for the internet to come back.", 0); setTimeout(look, 5000); return; }
         flag("making", making.all ? "all" : making.only); flushNotes().then(function () { G.signIn(true); });
@@ -751,7 +755,175 @@
   }
   // Questions have a box of their own, so an ordinary message can never replace one.
   function closeOffer() { var n = $("offer"); n.textContent = ""; n.classList.remove("on"); }
-  function offers() { if (!offerVoice()) offerBring(); }
+  function offers() { offerDraft(); if (!offerVoice()) offerBring(); }
+
+  // ---------- editing ----------
+  var beforeEdit = null, draftTimer = null, sending = false, me = lsGet("device", ""); if (!me) { me = Math.random().toString(36).slice(2, 10); lsSet("device", me); }
+  // Paragraphs are shown as they will read, with real italics, and turned back into text when saving.
+  function paraEl(p) {
+    var el = document.createElement("p");
+    p.split(/(\*[^*]+\*)/).forEach(function (part) {
+      if (!part) return;
+      if (/^\*[^*]+\*$/.test(part)) { var em = document.createElement("em"); em.textContent = part.slice(1, -1); el.appendChild(em); } else el.appendChild(document.createTextNode(part));
+    });
+    el._raw = p; el._was = el.innerHTML; return el;
+  }
+  function enterEdit(draft) {
+    if (editing || !cur()) return;
+    beforeEdit = { id: lib.current, base: draft ? draft.base : cur().base, text: cur().text, playing: playing, list: linesOf(cur().text), idx: idx };
+    if (playing) pause(); editing = true; closeFind();
+    ["bmPanel", "audioPanel", "editPanel"].forEach(function (x) { $(x).classList.remove("on"); }); $("audioBtn").classList.remove("on"); renderBmPanel();
+    var r = $("reader"), at = paraOf(idx), y = r.children[at] ? r.children[at].getBoundingClientRect().top : 0; r.textContent = "";
+    (draft ? draft.paras : E.paras(cur().text)).forEach(function (p) { r.appendChild(paraEl(p)); });
+    if (!r.children.length) r.appendChild(paraEl(""));
+    r.contentEditable = "true"; r.spellcheck = true;
+    try { document.execCommand("defaultParagraphSeparator", false, "p"); } catch (e) {}
+    document.body.classList.add("editing"); $("editBar").classList.add("on"); $("chapterSel").disabled = $("starBtn").disabled = true; setStatus("");
+    if (r.children[at]) { r.children[at].classList.add("here"); window.scrollBy(0, r.children[at].getBoundingClientRect().top - y); }
+    syncMedia();
+  }
+  function curly(s) {
+    var out = ""; for (var i = 0; i < s.length; i++) {
+      if (s[i] !== '"' && s[i] !== "'") { out += s[i]; continue; }
+      var before = out.replace(/\*/g, "").slice(-1), open = !before || /[\s(\[—–“‘]/.test(before); out += s[i] === '"' ? (open ? "“" : "”") : (open ? "‘" : "’");
+    }
+    return out;
+  }
+  function editedParas() {
+    var out = [], book = /[“”’]/.test(beforeEdit.base), line = "";
+    function walk(n, it) {
+      if (n.nodeType === 3) { if (n.data) line += it && n.data.trim() ? n.data.replace(/^(\s*)([\s\S]*?)(\s*)$/, "$1*$2*$3") : n.data; return; }
+      if (n.nodeType !== 1) return;
+      if (n.tagName === "BR") { line += "\n"; return; }
+      var block = /^(P|DIV|LI|UL|OL|H\d)$/.test(n.tagName), fs = n.style.fontStyle; if (block) line += "\n";
+      for (var c = n.firstChild; c; c = c.nextSibling) walk(c, fs === "italic" || (fs !== "normal" && (it || /^(EM|I)$/.test(n.tagName))));
+      if (block) line += "\n";
+    }
+    Array.prototype.forEach.call($("reader").childNodes, function (el) {
+      // Untouched paragraphs are kept letter for letter.
+      if (el._raw !== undefined && el.innerHTML === el._was) { if (el._raw) out.push(el._raw); return; }
+      line = ""; walk(el, false); var raw = el._raw || "";
+      line = line.replace(/\*\*/g, ""); if (raw.indexOf("\u00a0") < 0) line = line.replace(/\u00a0/g, " ");
+      if (book && !/["']/.test(raw)) line = curly(line);
+      out = out.concat(E.paras(line));
+    });
+    return out;
+  }
+  // Where a sentence went: found by its words, or by the nearest unchanged sentence before it.
+  function moved(was, now, i) {
+    for (var k = i; k >= 0; k--) { var j = was[k] ? locate(now, k, was[k], -1) : -1; if (j >= 0 && now[j] === was[k]) return Math.min(j + i - k, now.length - 1); }
+    return Math.max(0, Math.min(i, now.length - 1));
+  }
+  function finishEdit(save) {
+    if (!editing) return;
+    var b = beforeEdit, id = b.id, r = $("reader"), list = save ? editedParas() : null;
+    if (save && !list.length) { setStatus("A chapter cannot be saved empty. Cancel to get the text back."); return; }
+    r.contentEditable = "false"; editing = false; clearTimeout(draftTimer); S.del("draft").catch(function () {});
+    document.body.classList.remove("editing"); $("editBar").classList.remove("on"); $("chapterSel").disabled = $("starBtn").disabled = false; setSure(false);
+    var changed = save && list.join("\n") !== E.paras(b.text).join("\n"), n = note(id);
+    if (changed) {
+      var m = E.make(E.paras(b.base), list, n.ed); m.list.forEach(function (e) { if (!e.by) e.by = me; });
+      var was = b.list.map(function (x) { return x.text; }), now = sentencesOfText(list.join("\n"));
+      n.ed = m.list; n.edAt = Date.now(); n.back = (n.back || []).concat(m.back); n.edAt2 = n.edAt;
+      var at = moved(was, now, b.idx); n.at = { i: at, s: now[at] || "" }; n.atAt = Date.now();
+      if (n.bm) { n.bm = n.bm.map(function (k) { var i = locate(was, k.i, k.s, -1); if (i < 0) return k; i = moved(was, now, i); return { i: i, s: now[i], label: k.label }; }); n.bmAt = Date.now(); }
+      saveNotes(); flushNotes();
+    }
+    waiting = false; show(); mark(idx, true, true);
+    setStatus(!save ? "Nothing was changed." : changed ? "Saved." : "There was nothing to save.");
+    if (b.playing) play();
+    if (changed) sendEdits();
+  }
+  function eachEdit(fn) { Object.keys(notes.ch).forEach(function (id) { (notes.ch[id].ed || []).forEach(function (e) { fn(id, e); }); }); }
+  // Sends waiting edits to the Google Docs as suggestions. An edit made on another device is left to that device at first, so it is never sent twice.
+  function sendEdits() {
+    if (sending || editing) return Promise.resolve();
+    var byDoc = {}, any = false;
+    lib.order.forEach(function (id) {
+      var c = chapters[id], n = notes.ch[id] || {}, d = byDoc[c.docId] || (byDoc[c.docId] = { jobs: [], back: [], ids: [] });
+      (n.ed || []).forEach(function (e, k) { if (!e.sg && c.over && c.over.state[k] === "on" && (e.by === me || Date.now() - e.at > 600000)) { d.jobs.push({ id: id, title: c.title, e: JSON.parse(JSON.stringify(e)) }); any = true; } });
+      if ((n.back || []).length) { d.back = d.back.concat(n.back); d.ids.push(id); any = true; }
+    });
+    if (!any) return Promise.resolve();
+    if (!navigator.onLine || !G.signedIn()) { setStatus("Saved on this device. Press the sync button when you are online to send your edits to the Google Doc."); return Promise.resolve(); }
+    sending = true; setStatus("Sending your edits to the Google Doc…"); var bad = null, stuck = 0, sent = 0;
+    return Object.keys(byDoc).reduce(function (p, docId) {
+      var d = byDoc[docId]; if (!d.jobs.length && !d.back.length) return p;
+      return p.then(function () { return E.send(docId, d.jobs, d.back); }).then(function (left) {
+        stuck += left.length; d.ids.forEach(function (id) { var n = note(id); n.back = (n.back || []).filter(function (x) { return d.back.indexOf(x) < 0; }); n.edAt2 = Date.now(); });
+      }).catch(function (e) { bad = e; }).then(function () {
+        d.jobs.forEach(function (j) {
+          if (!j.e.sg) return; sent++; var n = note(j.id);
+          var x = (n.ed || []).filter(function (y) { return y.at === j.e.at && JSON.stringify([y.o, y.n]) === JSON.stringify([j.e.o, j.e.n]); })[0];
+          // Changed again while it was being sent: the suggestion just made is taken back next time.
+          if (x) { x.sg = j.e.sg; x.rv = j.e.rv; n.edAt = Date.now(); } else { n.back = (n.back || []).concat(j.e.sg); n.edAt2 = Date.now(); }
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      sending = false; saveNotes(); pushNotes(); renderEdits();
+      if (bad) { setStatus(""); showNotice("Your edits are saved here, but have not all reached the Google Doc. Press the sync button to try again." + detail(bad)); }
+      else setStatus(stuck ? "Some edits could not be placed in the Google Doc. They are listed under your edits." : sent ? "Sent to the Google Doc as " + (sent === 1 ? "a suggestion." : "suggestions.") : "Taken back from the Google Doc.");
+    });
+  }
+  // Clears edits that were accepted or refused in the Google Doc.
+  function settle() {
+    var docs = {}, told = { yes: 0, no: 0, other: 0 }, change = false;
+    lib.order.forEach(function (id) {
+      var c = chapters[id], n = notes.ch[id] || {}; if (!c.over) return;
+      n.ed.forEach(function (e, k) { var b = books.filter(function (x) { return x.docId === c.docId; })[0]; (docs[c.docId] || (docs[c.docId] = { rev: b.rev, list: [], ask: false })).list.push({ id: id, e: e, st: c.over.state[k] }); if (e.sg && e.sg.length && c.over.state[k] !== "done" && e.rv !== b.rev) docs[c.docId].ask = true; });
+    });
+    return Object.keys(docs).reduce(function (p, docId) {
+      var d = docs[docId];
+      return p.then(function () { return d.ask ? E.open(docId) : null; }).then(function (o) {
+        d.list.forEach(function (x) {
+          var gone = o && x.e.sg && x.e.sg.length && !x.e.sg.some(function (s) { return o.ids[s]; });
+          if (x.st !== "done" && !gone) { if (o && x.e.sg) x.e.rv = o.rev; return; }
+          var n = note(x.id); n.ed = n.ed.filter(function (y) { return y !== x.e; }); n.edAt = Date.now(); change = true;
+          told[x.st === "done" ? "yes" : x.st === "on" ? "no" : "other"]++;
+        });
+      });
+    }, Promise.resolve()).catch(function () {}).then(function () {
+      if (!change) return; saveNotes(); show();
+      setStatus([told.yes ? count(told.yes, "edit") + " accepted" : "", told.no ? count(told.no, "edit") + " refused" : "", told.other ? count(told.other, "edit") + " settled with different wording" : ""].filter(Boolean).join(", ") + " in the Google Doc.");
+    });
+  }
+  function renderEdits() {
+    var panel = $("editPanel"), here = 0, total = 0; panel.textContent = "";
+    lib.order.forEach(function (id) {
+      var c = chapters[id], ed = (notes.ch[id] || {}).ed || []; if (!ed.length) return;
+      total += ed.length; if (id === lib.current) here = ed.length;
+      var h = document.createElement("div"); h.className = "bm-head"; h.textContent = c.title; panel.appendChild(h);
+      ed.forEach(function (e, k) {
+        var row = document.createElement("div"), t = document.createElement("div"), s = document.createElement("div"), u = document.createElement("button"), st = c.over ? c.over.state[k] : "on";
+        row.className = "ed-row"; t.className = "ed-text"; s.className = "hint";
+        if (e.n.length) t.textContent = e.n.filter(function (p) { return e.o.indexOf(p) < 0; }).join(" ").replace(/\*/g, "") || e.n.join(" "); else { var del = document.createElement("s"); del.textContent = e.o.join(" ").replace(/\*/g, ""); t.appendChild(del); }
+        s.textContent = st === "lost" ? "This passage has changed in the manuscript, so your edit no longer fits. Your wording is kept here." : e.sg ? "In the Google Doc, waiting for approval." : "Saved here, not sent yet.";
+        u.className = "ghost"; u.textContent = "Undo"; u.setAttribute("aria-label", "Undo this edit");
+        u.addEventListener("click", function () {
+          var n = note(id); n.ed = n.ed.filter(function (y) { return y.at !== e.at || JSON.stringify(y.n) !== JSON.stringify(e.n); }); n.edAt = Date.now(); if (e.sg && e.sg.length) { n.back = (n.back || []).concat(e.sg); n.edAt2 = Date.now(); }
+          saveNotes(); if (playing) pause(); show(); setStatus("Edit undone."); sendEdits();
+        });
+        row.appendChild(t); row.appendChild(s); row.appendChild(u); panel.appendChild(row);
+      });
+    });
+    var tag = $("editTag"); tag.hidden = !total; tag.textContent = here ? count(here, "edit") + " in this chapter waiting for approval" : count(total, "edit") + " in other chapters waiting for approval"; if (!total) panel.classList.remove("on");
+  }
+  var cancelSure = false;
+  function setSure(v) { cancelSure = v; $("cancelEditBtn").textContent = v ? "Press again to discard" : "Cancel"; }
+  $("editBtn").addEventListener("click", function () { enterEdit(); });
+  $("saveEditBtn").addEventListener("click", function () { finishEdit(true); });
+  $("cancelEditBtn").addEventListener("click", function () {
+    if (!cancelSure && editedParas().join("\n") !== E.paras(beforeEdit.text).join("\n")) { setSure(true); setTimeout(function () { setSure(false); }, 4000); return; }
+    finishEdit(false);
+  });
+  $("editTag").addEventListener("click", function () { ["bmPanel", "audioPanel"].forEach(function (x) { $(x).classList.remove("on"); }); $("editPanel").classList.toggle("on"); });
+  // What is being typed is kept on this device every second, in case the phone closes the app.
+  function keepDraft() { if (editing) S.set("draft", { id: beforeEdit.id, base: beforeEdit.base, paras: editedParas() }).catch(function () {}); }
+  $("reader").addEventListener("input", function () { if (editing) { clearTimeout(draftTimer); draftTimer = setTimeout(keepDraft, 1000); } });
+  $("reader").addEventListener("paste", function (e) { if (!editing) return; e.preventDefault(); try { document.execCommand("insertText", false, (e.clipboardData || window.clipboardData).getData("text/plain")); } catch (x) {} });
+  function offerDraft() {
+    return S.get("draft").then(function (d) { if (!d || !chapters[d.id] || editing) return; if (lib.current !== d.id) switchTo(d.id); touched = true; enterEdit(d); setStatus("The edit you had not saved is back. Save it or cancel it."); }, function () {});
+  }
 
   function useFiles(ids) { notes.docs = ids.map(function (id) { return { id: id }; }); notes.docsAt = Date.now(); dirty = true; flushNotes(); }
   // The embedded chooser, kept as a second way in.
@@ -856,6 +1028,7 @@
   $("rate").addEventListener("change", function () { notes.rate = lib.settings.rate; notes.rateAt = Date.now(); saveNotes(); if (playing) { if (mode === "file") setRate(); else webSpeak(idx); } });
   $("voiceSel").addEventListener("change", function () { lsSet("useDevice", !!this.value); if (this.value) lsSet("voice", this.value); else failed = {}; if (playing) { stopAll(); startAt(idx); } else { heldAt = -1; readyAudio(); } });
   document.addEventListener("keydown", function (e) {
+    if (editing) { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); finishEdit(true); } return; }
     if (!cur() || document.body.classList.contains("setup") || (e.target && /input|select|textarea|button/i.test(e.target.tagName) && !(e.target.tagName === "BUTTON" && /^Arrow/.test(e.key)))) return;
     if (e.code === "Space") { e.preventDefault(); toggle(); }
     else if (e.key === "ArrowLeft") { e.preventDefault(); e.shiftKey ? stepChapter(-1) : stepPara(-1); }
@@ -874,8 +1047,8 @@
   // Leaving the app saves the place at once; coming back checks for new text.
   var lastCheck = Date.now();
   document.addEventListener("visibilitychange", function () {
-    if (document.hidden) { flushNotes(); pushNotes(); }
-    else if (G.signedIn() && navigator.onLine && !playing && Date.now() - lastCheck > 60000) { lastCheck = Date.now(); sync(); }
+    if (document.hidden) { keepDraft(); flushNotes(); pushNotes(); }
+    else if (G.signedIn() && navigator.onLine && !playing && !editing && Date.now() - lastCheck > 60000) { lastCheck = Date.now(); sync(); }
   });
 
   // ---------- start ----------

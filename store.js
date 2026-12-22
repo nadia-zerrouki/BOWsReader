@@ -36,6 +36,7 @@ window.Store = (function () {
     var name = t.replace(/^\s*chapter\s+\d+\s*[–—:-]?\s*/i, "") || t;
     return name.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f'’]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   }
+  function sameChapter(heading, title) { return cleanTitle(heading) === title || (/^opening$/i.test(heading.trim()) && /^Opening Book \d+$/.test(title)); }
   // Turns a Google Doc into chapters. Each Heading 1 starts a chapter; what comes before the first one is front matter.
   function parseDoc(doc) {
     var name = (doc.title || "Untitled").replace(/^Manuscript\s*-\s*/i, "");
@@ -79,7 +80,7 @@ window.Store = (function () {
     });
     Object.keys(b.ch || {}).forEach(function (id) {
       var x = o.ch[id] || (o.ch[id] = {}), y = b.ch[id];
-      [["at", "atAt"], ["bm", "bmAt"], ["star", "starAt"]].forEach(function (p) {
+      [["at", "atAt"], ["bm", "bmAt"], ["star", "starAt"], ["ed", "edAt"], ["back", "edAt2"]].forEach(function (p) {
         if (newer(x, y, p[1])) { x[p[0]] = y[p[0]]; x[p[1]] = y[p[1]]; }
       });
     });
@@ -98,5 +99,5 @@ window.Store = (function () {
       if (to && notes.ch[c.id] && !notes.ch[to.id]) { notes.ch[to.id] = notes.ch[c.id]; delete notes.ch[c.id]; }
     });
   }
-  return { get: get, set: set, del: del, clear: clear, parseDoc: parseDoc, blank: blank, merge: merge, carryRenames: carryRenames };
+  return { sameChapter: sameChapter, get: get, set: set, del: del, clear: clear, parseDoc: parseDoc, blank: blank, merge: merge, carryRenames: carryRenames };
 })();

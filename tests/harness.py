@@ -24,7 +24,7 @@ def doc(title, chapters, rev='r1'):
 class Google:
     def __init__(s, docs, cdn=None, model=None):
         if model: serve_files(model)
-        s.docs, s.cdn, s.model, s.app, s.files, s.log, s.life, s.n = docs, cdn, model, {}, {}, [], 3600, 0
+        s.docs, s.cdn, s.model, s.app, s.files, s.log, s.life, s.n, s.fail = docs, cdn, model, {}, {}, [], 3600, 0, False
     def route(s, r):
         u, m = r.request.url, r.request.method
         if u.startswith(URL):
@@ -40,10 +40,15 @@ class Google:
         if 'huggingface.co' in u and s.model: s.log.append('model'); return r.fulfill(status=302, headers={**CORS, 'location': 'http://127.0.0.1:8124/' + u.split('/resolve/main/')[1].split('?')[0]})
         if 'accounts.google.com' in u:
             q = dict(re.findall(r'[?&]([^=&]+)=([^&]*)', u)); s.log.append('signin ' + q.get('prompt', ''))
-            tail = '&access_token=T&expires_in=%d&scope=%s' % (s.life, q['scope']) + ('&picked_file_ids=' + ','.join(s.docs) if 'trigger_onepick' in q else '')
+            tail = '&access_token=T&expires_in=%d&scope=%s' % (s.life, q['scope']) + ('&picked_file_ids=' + ','.join(k for k in s.docs if k not in s.files) if 'trigger_onepick' in q else '')
             return r.fulfill(status=302, headers={'location': URL + '#state=' + q['state'] + tail})
         if 'docs.googleapis' in u:
             d = s.docs[re.search(r'documents/(\w+)', u)[1]]
+            if isinstance(d, Paper):
+                if ':batchUpdate' in u:
+                    if s.fail: return j({'error': {'message': 'busy'}}, 503)
+                    b = json.loads(r.request.post_data); s.log.append('write ' + b.get('writeControl', {}).get('writeMode', 'edit')); a = d.write(b); return j(a) if a else j({'error': {'message': 'revision'}}, 400)
+                return j(d.view('PREVIEW_WITHOUT' in u))
             return j(d if 'tabs' in u.split('fields=')[1] else {'title': d['title'], 'revisionId': d['revisionId']})
         if 'about?' in u: return j({'user': {'emailAddress': 'x@y'}})
         if 'spaces=appData' in u:
@@ -60,9 +65,60 @@ class Google:
         if f and 'alt=media' in u:
             if f[1] in s.app: return j(s.app[f[1]])
             s.log.append('download ' + f[1]); return r.fulfill(body=s.files[f[1]]['data'], headers={**CORS, 'content-type': 'audio/mpeg'})
+        if f and m == 'PATCH': s.files[f[1]].update(json.loads(r.request.post_data)); s.log.append('bin'); return j({'id': f[1]})
         if f: return j({'id': f[1], 'trashed': s.files[f[1]].get('trashed', False)}) if f[1] in s.files else j({'error': {'message': 'gone'}}, 404)
         if m == 'POST':
             meta = json.loads(r.request.post_data)
             if 'appDataFolder' in meta.get('parents', []): return j({'id': meta['name']})
-            s.n += 1; s.files['d%d' % s.n] = meta; return j({'id': 'd%d' % s.n})
+            s.n += 1; s.files['d%d' % s.n] = meta
+            if 'document' in meta.get('mimeType', ''): s.docs['d%d' % s.n] = Paper(meta['name'], []); s.docs['d%d' % s.n].d = [dict(c='\n', it=False, st='NORMAL_TEXT')]
+            return j({'id': 'd%d' % s.n})
         r.abort()
+
+class Paper:
+    """A pretend Google Doc that understands suggestions."""
+    def __init__(s, title, chapters):
+        s.title, s.d, s.rev, s.n = title, [], 1, 0
+        for name, paras in chapters:
+            for st, t in [('HEADING_1', name)] + [('NORMAL_TEXT', p) for p in paras]:
+                it = False
+                for c in t:
+                    if c == '*': it = not it
+                    else: s.d.append(dict(c=c, it=it))
+                s.d.append(dict(c='\n', it=False, st=st))
+    def view(s, clean):
+        out, el = [], []
+        for i, x in enumerate(s.d):
+            if clean and x.get('ins'): continue
+            r = {'content': x['c'], 'textStyle': {'italic': x['it']}}
+            if not clean:
+                if x.get('ins'): r['suggestedInsertionIds'] = [x['ins']]
+                if x.get('del'): r['suggestedDeletionIds'] = [x['del']]
+            el.append({'startIndex': i + 1, 'textRun': r})
+            if x['c'] == '\n': out.append({'paragraph': {'paragraphStyle': {'namedStyleType': x['st']}, 'elements': el}}); el = []
+        return {'title': s.title, 'revisionId': 'r%d' % s.rev, 'tabs': [{'tabProperties': {'tabId': 't'}, 'documentTab': {'body': {'content': out}}}]}
+    def __getitem__(s, k): return s.view(True)[k]
+    def write(s, body):
+        w = body.get('writeControl', {})
+        if w.get('requiredRevisionId', 'r%d' % s.rev) != 'r%d' % s.rev: return None
+        s.n += 1; sid = 'suggest.%d' % s.n; sug = w.get('writeMode') == 'SUGGEST'
+        for r in body['requests']:
+            if 'insertText' in r:
+                i = r['insertText']['location']['index'] - 1; st = next((x['st'] for x in s.d[i:] if x['c'] == '\n'), 'NORMAL_TEXT')
+                s.d[i:i] = [dict(c=c, it=i > 0 and s.d[i - 1]['it'], **({'ins': sid} if sug else {}), **({'st': st} if c == '\n' else {})) for c in r['insertText']['text']]
+            elif 'updateTextStyle' in r:
+                g = r['updateTextStyle']['range']
+                for x in s.d[g['startIndex'] - 1:g['endIndex'] - 1]: x['it'] = r['updateTextStyle']['textStyle']['italic']
+            elif 'deleteContentRange' in r:
+                g = r['deleteContentRange']['range']; assert sug
+                for x in s.d[g['startIndex'] - 1:g['endIndex'] - 1]: x['del'] = sid
+            elif 'rejectSuggestion' in r: s.settle(False, r['rejectSuggestion']['suggestionId'])
+        s.rev += 1; return {'writeControl': {'requiredRevisionId': 'r%d' % s.rev}}
+    def ids(s): return sorted({x[k] for x in s.d for k in ('ins', 'del') if x.get(k)})
+    def settle(s, yes, sid):
+        s.d = [x for x in s.d if x.get('del' if yes else 'ins') != sid]
+        for x in s.d:
+            for k in ('ins', 'del'):
+                if x.get(k) == sid: x.pop(k)
+        s.rev += 1
+    def text(s): return ''.join(x['c'] for x in s.d if not x.get('ins'))

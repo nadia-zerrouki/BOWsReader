@@ -54,13 +54,13 @@ select, input[type=text] {
 #appIcon { width: 30px; height: 30px; flex: none; }
 .pill { height: 34px; display: inline-flex; align-items: center; }
 /* The width caps the gap between buttons at 16px; on a narrower screen every gap shrinks equally. */
-.row2 { grid-column: 2; grid-row: 1; justify-self: center; display: flex; justify-content: space-between; width: calc(5 * 34px + 4 * 16px); max-width: 100%; }
+.row2 { grid-column: 2; grid-row: 1; justify-self: center; display: flex; justify-content: space-between; width: calc(6 * 34px + 5 * 14px); max-width: 100%; }
 .row2 .ibtn { width: 34px; height: 34px; flex: none; }
 body.editing .row2 { justify-content: center; gap: 16px; }
 .ibtn { width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--paper); color: var(--ink); display: grid; place-items: center; cursor: pointer; }
 .ibtn:hover { border-color: var(--accent); }
 #showBmBtn svg { fill: #e05555; stroke: #c23b3b; }
-#editTextBtn svg { stroke: #f2c94c; }
+#editBtn svg { stroke: #f2c94c; }
 #showBmBtn.on { border-color: #c23b3b; }
 #findBtn svg { stroke: var(--accent); }
 #findBtn.on { border-color: var(--accent); }
@@ -106,7 +106,7 @@ body.editing .row2 { justify-content: center; gap: 16px; }
 .editbar { display: none; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; margin-bottom: 10px;
   background: var(--hl); color: var(--hl-ink); border-radius: 12px; font-size: 13px; }
 .editbar.on { display: flex; }
-body.editing .tools, body.editing #bmPanel, body.editing .bar, body.editing #addBmBtn, body.editing #showBmBtn { display: none; }
+body.editing .tools, body.editing #bmPanel, body.editing .bar, body.editing #addBmBtn, body.editing #showBmBtn, body.editing #refreshBtn, body.editing #editBtn, body.editing #audioBtn, body.editing .foot, body.editing #editTag, body.editing #audioTag { display: none; }
 #reader[contenteditable=true] { outline: none; }
 #reader[contenteditable=true] p { border-radius: 6px; padding: 2px 4px; margin-left: -4px; }
 #reader[contenteditable=true] p:focus-within, #reader[contenteditable=true]:focus p:hover { background: var(--sec); }
@@ -182,7 +182,7 @@ main h2 { font-family: Literata, Georgia, serif; font-weight: 600; font-size: 14
 .progress { font-size: 11px; color: var(--muted); white-space: nowrap; }
 @media (max-width: 700px) {
   .topbar header { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .row2 { grid-column: 1; grid-row: 2; width: calc(5 * 44px + 4 * 16px); }
+  .row2 { grid-column: 1; grid-row: 2; width: calc(6 * 44px + 5 * 12px); }
   .row2 .ibtn { width: 44px; height: 44px; }
   .row2 .ibtn svg { width: 18px; height: 18px; }
 }
@@ -219,6 +219,17 @@ main h2 { font-family: Literata, Georgia, serif; font-weight: 600; font-size: 14
 .card h2 { font-size: 20px; }
 .card .primary { font-size: 15px; padding: 12px 22px; margin-top: 8px; min-height: 44px; }
 .foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 14px 0; }
+.editbar span { flex: 1; }
+#reader p.here, #reader p.ed { position: relative; }
+#reader p.here::before, #reader p.ed::before { content: ""; position: absolute; left: -9px; top: 0; bottom: 0; width: 3px; background: #e0a800; }
+#reader p.here::before { background: var(--accent); }
+#editTag { display: block; background: none; border: 0; padding: 0; margin: -4px 0 12px; color: var(--accent); font: 500 12px Inter, sans-serif; text-decoration: underline; cursor: pointer; min-height: 24px; }
+#editPanel { display: none; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; max-height: 50vh; overflow: auto; }
+#editPanel.on { display: block; }
+.ed-row { padding: 8px 0 10px; border-bottom: 1px solid var(--line); }
+.ed-row:last-child { border: 0; }
+.ed-text { font: 14px/1.5 Literata, Georgia, serif; max-height: 7.5em; overflow: auto; }
+.ed-row .hint { margin: 4px 0 6px; }
 #audioPanel { display: none; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 10px; font-size: 14px; max-height: 60vh; overflow: auto; }
 #audioPanel.on { display: block; }
 #audioPanel p { margin: 0 0 10px; }
