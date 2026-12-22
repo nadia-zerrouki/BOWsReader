@@ -49,8 +49,18 @@ with sync_playwright() as p:
     # closing the app while typing; cancel asks first
     g.click('#editTag'); g.click('#editBtn'); replace(g, 'lamp', 'torch'); g.wait_for_timeout(1500); g.goto(URL); g.wait_for_timeout(2500); check('unsaved typing comes back', g.is_visible('#editBar') and 'torch' in g.inner_text('#reader'), status(g))
     g.click('#cancelEditBtn'); check('cancel asks first', g.is_visible('#editBar')); g.click('#cancelEditBtn'); check('cancel restores', 'lamp' in paras(g)[0] and not g.is_visible('#editBar'))
+    # undo and redo, also after using find
+    left = g.evaluate("findBtn.getBoundingClientRect().left"); p0 = paras(g); g.click('#editBtn'); check('icons stay in place while editing', g.evaluate("findBtn.getBoundingClientRect().left") == left and g.is_visible('#addBmBtn') and g.is_disabled('#addBmBtn') and g.is_disabled('#undoBtn'))
+    replace(g, 'lamp', 'torch'); g.wait_for_timeout(700); g.evaluate("(()=>{const r=document.createRange();r.selectNodeContents(reader.children[0]);r.collapse(false);const s=getSelection();reader.focus();s.removeAllRanges();s.addRange(r)})()"); g.keyboard.press('Enter'); g.keyboard.type('Extra line.'); g.click('#findBtn'); g.fill('#findInput', 'late'); g.click('#findClose')
+    live = lambda: g.evaluate("[...reader.children].map(e=>e.textContent)"); full = live(); g.click('#undoBtn'); mid = live(); 
+    while not g.is_disabled('#undoBtn'): g.click('#undoBtn')
+    check('undo after find', 'torch' in mid[0] and 'Extra line.' not in mid and live() == p0, [mid, live()])
+    while not g.is_disabled('#redoBtn'): g.click('#redoBtn')
+    check('redo', live() == full); g.click('#reader p >> nth=0'); g.keyboard.press('Control+z'); check('Ctrl+Z', live() != full); g.keyboard.press('Control+Shift+z'); check('Ctrl+Shift+Z', live() == full)
+    while not g.is_disabled('#undoBtn'): g.click('#undoBtn')
+    n = len(D.ids()); g.click('#saveEditBtn'); g.wait_for_timeout(500); check('undone edits send nothing', status(g) == 'There was nothing to save.' and len(D.ids()) == n, status(g)); check('icons back', not g.is_disabled('#addBmBtn'))
     # the menu under the logo
-    g.click('#logoBtn'); check('menu order', g.evaluate("[...logoMenu.children].filter(e=>e.textContent&&e.offsetHeight).map(e=>e.textContent).join()") == 'Sync,Book audio,Choose books,Clear device,Privacy,Terms')
+    g.click('#logoBtn'); check('menu order', g.evaluate("[...logoMenu.children].filter(e=>e.textContent&&e.offsetHeight).map(e=>e.textContent).join()") == 'Sync,Book audio,Choose books,Privacy,Terms,Clear device')
     for name in ('Privacy', 'Terms'):
         with c.expect_page() as new: g.click('#logoMenu >> text=' + name)
         q = new.value; q.wait_for_load_state(); check(name + ' opens', name.lower() in q.url and 'BOWsReader' in q.inner_text('h1'), q.url); q.close(); g.click('#logoBtn')

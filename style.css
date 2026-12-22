@@ -58,10 +58,6 @@ select, input[type=text] {
 #findBtn.on { border-color: var(--accent); }
 #findBar { display: none; align-items: center; gap: 8px; margin-bottom: 8px; }
 #findBar.on { display: flex; }
-#findInput { flex: 1; min-width: 0; height: 34px; border-radius: 999px; padding: 0 14px; }
-#findCount { flex: none; min-width: 58px; text-align: center; font-size: 13px; color: var(--ink); white-space: nowrap; }
-#findBar .ibtn { flex: none; }
-#findBar .ibtn:disabled { opacity: .45; cursor: default; }
 ::highlight(find-all) { background-color: #ffe27a; color: #2a2622; }
 ::highlight(find-now) { background-color: #f08a24; color: #1b1410; }
 .ibtn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -98,7 +94,7 @@ select, input[type=text] {
 .editbar { display: none; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; margin-bottom: 10px;
   background: var(--hl); color: var(--hl-ink); border-radius: 12px; font-size: 13px; }
 .editbar.on { display: flex; }
-body.editing .tools, body.editing #bmPanel, body.editing .bar, body.editing #addBmBtn, body.editing #showBmBtn, body.editing #refreshBtn, body.editing #editBtn, body.editing #editTag, body.editing #audioTag { display: none; }
+body.editing .tools, body.editing #bmPanel, body.editing .bar, body.editing #editTag, body.editing #audioTag { display: none; }
 #reader[contenteditable=true] { outline: none; }
 #reader[contenteditable=true] p { border-radius: 6px; padding: 2px 4px; margin-left: -4px; }
 #reader[contenteditable=true] p:focus-within, #reader[contenteditable=true]:focus p:hover { background: var(--sec); }
@@ -175,8 +171,6 @@ main h2 { font-family: Literata, Georgia, serif; font-weight: 600; font-size: 14
   .wrap { padding: 0 10px; }
   .topbar { padding: 0 10px 2px; margin: 0 -10px 10px; }
   .pill { height: 38px; }
-  #findBar { gap: 6px; }
-  #findInput { font-size: 16px; height: 38px; }
   .lab-long { display: none; }
   .lab-short { display: inline; }
   main { padding: 16px 16px 22px; border-radius: 12px; }
@@ -194,12 +188,10 @@ main h2 { font-family: Literata, Georgia, serif; font-weight: 600; font-size: 14
   .play svg { width: 20px; height: 20px; }
   #voiceSel { max-width: 55%; font-size: 16px; padding: 4px 6px; }
   .progress { display: none; }
-  .editbar { font-size: 12px; }
 }
 .card { max-width: 520px; margin: 8px auto; text-align: center; font-size: 15px; line-height: 1.55; }
 .card h2 { font-size: 20px; }
 .card .primary { font-size: 15px; padding: 12px 22px; margin-top: 8px; min-height: 44px; }
-.editbar span { flex: 1; }
 #reader p.here, #reader p.ed { position: relative; }
 #reader p.here::before, #reader p.ed::before { content: ""; position: absolute; left: -9px; top: 0; bottom: 0; width: 3px; background: #e0a800; }
 #reader p.here::before { background: var(--accent); }

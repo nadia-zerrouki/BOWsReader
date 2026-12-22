@@ -780,8 +780,26 @@
     try { document.execCommand("defaultParagraphSeparator", false, "p"); } catch (e) {}
     document.body.classList.add("editing"); $("editBar").classList.add("on"); $("chapterSel").disabled = $("starBtn").disabled = $("logoBtn").disabled = true; setStatus("");
     if (r.children[at]) { r.children[at].classList.add("here"); window.scrollBy(0, r.children[at].getBoundingClientRect().top - y); }
-    syncMedia();
+    steps = []; stepAt = -1; noteStep(); paintSteps(); lockIcons(true); syncMedia();
   }
+  // Undo and redo are the app's own, because the browser's forget everything once Find is used.
+  // Each step remembers every paragraph as it stood; a pause in typing starts a new step.
+  var steps = [], stepAt = -1, stepTimer = null;
+  function shot() { return Array.prototype.map.call($("reader").childNodes, function (n) { return n.nodeType === 1 ? { tag: n.tagName, html: n.innerHTML, raw: n._raw, was: n._was, here: n.className } : { text: n.data }; }); }
+  function alike(a, b) { return a.length === b.length && a.every(function (x, i) { return x.html === b[i].html && x.text === b[i].text && x.tag === b[i].tag; }); }
+  function paintSteps() { $("undoBtn").disabled = stepAt < 1; $("redoBtn").disabled = stepAt >= steps.length - 1; }
+  function noteStep() {
+    clearTimeout(stepTimer); if (!editing) return; var s = shot(); if (stepAt >= 0 && alike(s, steps[stepAt])) return;
+    steps = steps.slice(0, stepAt + 1); steps.push(s); if (steps.length > 200) steps.shift(); stepAt = steps.length - 1; paintSteps();
+  }
+  function goStep(n) {
+    if (!editing) return; noteStep(); var to = steps[stepAt + n]; if (!to) return; var from = steps[stepAt], r = $("reader"), k = 0; stepAt += n;
+    while (k < to.length && k < from.length && to[k].html === from[k].html && to[k].text === from[k].text) k++;
+    r.textContent = ""; to.forEach(function (x) { var el; if (x.tag) { el = document.createElement(x.tag); el.innerHTML = x.html; el.className = x.here; if (x.raw !== undefined) { el._raw = x.raw; el._was = x.was; } } else el = document.createTextNode(x.text); r.appendChild(el); });
+    paintSteps(); refreshFind(); keepDraft(); var spot = r.children[Math.min(k, r.children.length - 1)]; if (spot) { var b = spot.getBoundingClientRect(); if (b.top < document.querySelector(".topbar").offsetHeight || b.bottom > window.innerHeight) spot.scrollIntoView({ block: "center" }); }
+    setStatus(n < 0 ? "Undone." : "Redone.");
+  }
+  function lockIcons(on) { ["refreshBtn", "editBtn", "showBmBtn", "addBmBtn"].forEach(function (k) { $(k).disabled = on; }); }
   function curly(s) {
     var out = ""; for (var i = 0; i < s.length; i++) {
       if (s[i] !== '"' && s[i] !== "'") { out += s[i]; continue; }
@@ -818,7 +836,7 @@
     if (!editing) return;
     var b = beforeEdit, id = b.id, r = $("reader"), list = save ? editedParas() : null;
     if (save && !list.length) { setStatus("A chapter cannot be saved empty. Cancel to get the text back."); return; }
-    r.contentEditable = "false"; editing = false; clearTimeout(draftTimer); S.del("draft").catch(function () {});
+    r.contentEditable = "false"; editing = false; clearTimeout(draftTimer); clearTimeout(stepTimer); lockIcons(false); S.del("draft").catch(function () {});
     document.body.classList.remove("editing"); $("editBar").classList.remove("on"); $("chapterSel").disabled = $("starBtn").disabled = $("logoBtn").disabled = false; setSure(false);
     var changed = save && list.join("\n") !== E.paras(b.text).join("\n"), n = note(id);
     if (changed) {
@@ -919,7 +937,9 @@
   $("editTag").addEventListener("click", function () { ["bmPanel", "audioPanel"].forEach(function (x) { $(x).classList.remove("on"); }); $("editPanel").classList.toggle("on"); });
   // What is being typed is kept on this device every second, in case the phone closes the app.
   function keepDraft() { if (editing) S.set("draft", { id: beforeEdit.id, base: beforeEdit.base, paras: editedParas() }).catch(function () {}); }
-  $("reader").addEventListener("input", function () { if (editing) { clearTimeout(draftTimer); draftTimer = setTimeout(keepDraft, 1000); } });
+  $("reader").addEventListener("input", function () { if (editing) { clearTimeout(draftTimer); draftTimer = setTimeout(keepDraft, 1000); clearTimeout(stepTimer); stepTimer = setTimeout(noteStep, 500); } });
+  $("undoBtn").addEventListener("click", function () { goStep(-1); }); $("redoBtn").addEventListener("click", function () { goStep(1); });
+  $("reader").addEventListener("beforeinput", function (e) { if (editing && /^history/.test(e.inputType)) { e.preventDefault(); goStep(e.inputType === "historyUndo" ? -1 : 1); } });
   $("reader").addEventListener("paste", function (e) { if (!editing) return; e.preventDefault(); try { document.execCommand("insertText", false, (e.clipboardData || window.clipboardData).getData("text/plain")); } catch (x) {} });
   function offerDraft() {
     return S.get("draft").then(function (d) { if (!d || !chapters[d.id] || editing) return; if (lib.current !== d.id) switchTo(d.id); touched = true; enterEdit(d); setStatus("The edit you had not saved is back. Save it or cancel it."); }, function () {});
@@ -1040,6 +1060,7 @@
   $("rate").addEventListener("change", function () { notes.rate = lib.settings.rate; notes.rateAt = Date.now(); saveNotes(); if (playing) { if (mode === "file") setRate(); else webSpeak(idx); } });
   $("voiceSel").addEventListener("change", function () { lsSet("useDevice", !!this.value); if (this.value) lsSet("voice", this.value); else failed = {}; if (playing) { stopAll(); startAt(idx); } else { heldAt = -1; readyAudio(); } });
   document.addEventListener("keydown", function (e) {
+    if (editing && (e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key) && e.target !== $("findInput")) { e.preventDefault(); goStep(e.shiftKey || /y/i.test(e.key) ? 1 : -1); return; }
     if (editing) { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); finishEdit(true); } return; }
     if (!cur() || document.body.classList.contains("setup") || (e.target && /input|select|textarea|button/i.test(e.target.tagName) && !(e.target.tagName === "BUTTON" && /^Arrow/.test(e.key)))) return;
     if (e.code === "Space") { e.preventDefault(); toggle(); }

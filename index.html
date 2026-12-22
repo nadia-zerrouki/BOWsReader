@@ -24,11 +24,12 @@
         <button role="menuitem" id="syncBtn">Sync</button>
         <button role="menuitem" id="audioBtn" aria-controls="audioPanel">Book audio</button>
         <button role="menuitem" id="pickBtn">Choose books</button>
-        <button role="menuitem" id="forgetBtn">Clear device</button>
         <button role="menuitem" id="installBtn" class="hidden">Install app</button>
         <hr>
         <a role="menuitem" href="privacy.html" target="_blank" rel="noopener">Privacy</a>
         <a role="menuitem" href="terms.html" target="_blank" rel="noopener">Terms</a>
+        <hr>
+        <button role="menuitem" id="forgetBtn">Clear device</button>
       </div>
       <button class="ibtn" id="starBtn" title="Mark as approved" aria-label="Mark as approved"><svg viewBox="0 0 24 24"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></svg></button>
       <select id="chapterSel" aria-label="Chapter"></select>
@@ -56,7 +57,9 @@
 
   <div id="bmPanel"></div>
   <div class="editbar" id="editBar">
-    <span>Editing. Tap the text to change it.</span>
+    <span>Editing</span>
+    <button class="ibtn" id="undoBtn" title="Undo" aria-label="Undo" disabled><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+    <button class="ibtn" id="redoBtn" title="Redo" aria-label="Redo" disabled><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
     <button class="primary" id="saveEditBtn">Save</button>
     <button class="ghost" id="cancelEditBtn">Cancel</button>
   </div>
