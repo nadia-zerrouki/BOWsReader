@@ -555,7 +555,7 @@
   function detail(e) { return e && (e.status || e.message) ? " (Details: " + [e.status, e.message].filter(Boolean).join(", ").slice(0, 200) + ")" : ""; }
   function explain(e) {
     if (e && e.status === 401) return "Your Google sign-in has run out. Press the sync button to sign in again.";
-    if (e && (e.status === 403 || e.status === 404)) return "Google did not let the app open a manuscript. Use “Choose manuscripts” below to pick both again.";
+    if (e && (e.status === 403 || e.status === 404)) return "Google did not let the app open a manuscript. Press the logo, then “Choose books”, to pick both again.";
     if (!navigator.onLine) return "You are offline. Reading from the copy on this device.";
     return "Google could not be reached. Any books already on this device can still be read.";
   }
@@ -652,14 +652,14 @@
   // The first voice in the bottom list is this chapter's narrator, and says so when its audio does not exist yet.
   function nameVoice() {
     var o = $("voiceSel").options[0]; if (!o || !lib.order.length || !cur()) return;
-    var t = planOf(lib.current).narrator.name + (A.has(lib.current) ? "" : " – audio not made yet"); if (o.textContent !== t) o.textContent = t;
+    var t = planOf(lib.current).narrator.name + (A.has(lib.current) ? "" : " – no audio yet"); if (o.textContent !== t) o.textContent = t;
   }
-  function notMade() { return "There is no natural audio for this chapter yet, so the device voice is reading. " + (phone ? "Make the audio on your laptop: press the headphones button there." : "Press the headphones button to make it."); }
+  function notMade() { return "There is no natural audio for this chapter yet, so the device voice is reading. " + (phone ? "Make the audio on your laptop: press the logo there, then Book audio." : "To make it, press the logo, then Book audio."); }
   function renderAudio() {
     if (!lib.order.length) return;
     nameVoice();
     var o = states(), st = A.state(cur(), planOf(lib.current).h), v = A.setup(notes);
-    $("audioTag").textContent = st === "old" ? "Audio out of date" : ""; $("audioBtn").classList.toggle("due", o.old.length > 0);
+    $("audioTag").textContent = st === "old" ? "Audio out of date" : ""; ["audioBtn", "logoBtn"].forEach(function (k) { $(k).classList.toggle("due", o.old.length > 0); }); $("logoBtn").title = o.old.length ? "Menu. Some audio is out of date" : "Menu";
     $("audioSum").textContent = o.old.length + o.none.length === 0 ? "Every chapter has audio, and all of it is up to date."
       : [o.old.length ? count(o.old.length, "chapter") + (o.old.length === 1 ? " is" : " are") + " out of date" : "", o.none.length ? count(o.none.length, "chapter") + (o.none.length === 1 ? " has" : " have") + " no audio yet" : ""].filter(Boolean).join(", ") + ".";
     var list = $("audioOld"); list.textContent = o.old.length ? "Out of date: " + o.old.slice(0, 8).map(function (id) { return chapters[id].title; }).join("; ") + (o.old.length > 8 ? "; and " + (o.old.length - 8) + " more" : "") + "." : "";
@@ -778,7 +778,7 @@
     if (!r.children.length) r.appendChild(paraEl(""));
     r.contentEditable = "true"; r.spellcheck = true;
     try { document.execCommand("defaultParagraphSeparator", false, "p"); } catch (e) {}
-    document.body.classList.add("editing"); $("editBar").classList.add("on"); $("chapterSel").disabled = $("starBtn").disabled = true; setStatus("");
+    document.body.classList.add("editing"); $("editBar").classList.add("on"); $("chapterSel").disabled = $("starBtn").disabled = $("logoBtn").disabled = true; setStatus("");
     if (r.children[at]) { r.children[at].classList.add("here"); window.scrollBy(0, r.children[at].getBoundingClientRect().top - y); }
     syncMedia();
   }
@@ -819,7 +819,7 @@
     var b = beforeEdit, id = b.id, r = $("reader"), list = save ? editedParas() : null;
     if (save && !list.length) { setStatus("A chapter cannot be saved empty. Cancel to get the text back."); return; }
     r.contentEditable = "false"; editing = false; clearTimeout(draftTimer); S.del("draft").catch(function () {});
-    document.body.classList.remove("editing"); $("editBar").classList.remove("on"); $("chapterSel").disabled = $("starBtn").disabled = false; setSure(false);
+    document.body.classList.remove("editing"); $("editBar").classList.remove("on"); $("chapterSel").disabled = $("starBtn").disabled = $("logoBtn").disabled = false; setSure(false);
     var changed = save && list.join("\n") !== E.paras(b.text).join("\n"), n = note(id);
     if (changed) {
       var m = E.make(E.paras(b.base), list, n.ed); m.list.forEach(function (e) { if (!e.by) e.by = me; });
@@ -994,6 +994,18 @@
   }
 
   // ---------- wiring ----------
+  // The menu under the logo. It closes after a choice, except while "Clear device" waits for its second press.
+  function menu(on) { $("logoMenu").classList.toggle("hidden", !on); $("logoBtn").setAttribute("aria-expanded", String(on)); }
+  $("logoBtn").addEventListener("click", function (e) { e.stopPropagation(); menu($("logoMenu").classList.contains("hidden")); });
+  $("logoMenu").addEventListener("click", function (e) { if (e.target !== $("forgetBtn") || !sure) menu(false); });
+  document.addEventListener("click", function (e) { if (!e.target.closest(".menu")) menu(false); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") menu(false); });
+  $("syncBtn").addEventListener("click", function () { sync(); });
+  $("audioClose").addEventListener("click", function () { $("audioBtn").click(); });
+  var offer = null;
+  window.addEventListener("beforeinstallprompt", function (e) { e.preventDefault(); offer = e; $("installBtn").classList.remove("hidden"); });
+  window.addEventListener("appinstalled", function () { $("installBtn").classList.add("hidden"); });
+  $("installBtn").addEventListener("click", function () { if (offer) offer.prompt(); });
   $("chapterSel").addEventListener("change", function () { touched = true; switchTo(this.value); });
   $("refreshBtn").addEventListener("click", sync);
   $("pickBtn").addEventListener("click", function () { if (navigator.onLine) G.choosePage(); else showNotice(explain()); });
@@ -1001,7 +1013,7 @@
   var sure = false;
   $("forgetBtn").addEventListener("click", function () {
     var b = this;
-    if (!sure) { sure = true; b.textContent = "Press again to remove"; setTimeout(function () { sure = false; b.textContent = "Remove books and audio from this device"; }, 4000); return; }
+    if (!sure) { sure = true; b.textContent = "Press again to clear"; setTimeout(function () { sure = false; b.textContent = "Clear device"; }, 4000); return; }
     stop(); A.halt(); clearTimeout(saveTimer); clearTimeout(pushTimer); lsSet("voiceHere", false);
     if (window.caches) caches.delete("transformers-cache");
     S.clear().then(function () { G.forget(); location.reload(); });

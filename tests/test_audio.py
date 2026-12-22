@@ -29,7 +29,7 @@ with sync_playwright() as p:
         g.on('pageerror', lambda e: check('no page errors', False, str(e))); g.on('console', lambda m: m.type == 'error' and print('   console:', m.text[:160])); return c, g
     c, g = device(); g.goto(URL + LINK); g.click('#setupBtn'); until(g, "setupTitle.textContent.includes('Choose')"); g.click('#setupBtn'); g.wait_for_selector('.s')
     g.wait_for_selector('#offer .primary'); print('    ', g.inner_text('#offer')); g.click('#offer .primary')
-    g.select_option('#chapterSel', index=1); g.click('#audioBtn'); check('three chapters to do', '3 chapters have no audio' in g.inner_text('#audioSum')); g.screenshot(path='/tmp/panel1.png')
+    g.select_option('#chapterSel', index=1); g.click('#logoBtn'); g.click('#audioBtn'); check('three chapters to do', '3 chapters have no audio' in g.inner_text('#audioSum')); g.screenshot(path='/tmp/panel1.png')
     done = "!audioAll.hidden && /done|topped|Nothing/.test(audioProgText.textContent)"
     g.click('#audioAll'); until(g, done, timeout=600000); print('    ', g.inner_text('#audioProgText'), G.log); g.screenshot(path='/tmp/panel2.png')
     names = sorted(f['name'] for f in G.files.values()); check('file names', names == ['Audio - Book 1', 'Audio - Book 1 - Chapter 00 - Opening.mp3', 'Audio - Book 1 - Chapter 01 - Lamps and Gates.mp3', 'Audio - Book 1 - Chapter 02 - The Hill.mp3', 'Audio - Books Of The Wills'], names)
@@ -53,7 +53,7 @@ with sync_playwright() as p:
     check('same file replaced and renamed', G.files[one]['name'] == 'Audio - Book 1 - Chapter 01 - Lamps and Rain.mp3' and G.log.count('upload ' + one) == 1 and sum('data' in f for f in G.files.values()) == 3, [x for x in G.log if 'load' in x])
     tail = old[-20000:]; check('unchanged sentences kept exactly', G.files[one]['data'].endswith(tail) and G.files[one]['data'] != old)
     # phone: gets the audio, plays it, keeps it offline, then gets a newer version
-    cp, h = device(True); h.goto(URL); h.click('#setupBtn'); h.wait_for_selector('.s'); h.select_option('#chapterSel', index=1); h.wait_for_timeout(1500); h.click('#audioBtn'); h.screenshot(path='/tmp/phone.png')
+    cp, h = device(True); h.goto(URL); h.click('#setupBtn'); h.wait_for_selector('.s'); h.select_option('#chapterSel', index=1); h.wait_for_timeout(1500); h.click('#logoBtn'); h.click('#audioBtn'); h.screenshot(path='/tmp/phone.png')
     check('phone cannot make audio', not h.is_visible('#audioAll') and h.evaluate("document.documentElement.scrollWidth") <= 360, h.inner_text('#audioSum'))
     h.click('#audioKeep'); until(h, "/All audio is on/.test(audioProgText.textContent)"); h.wait_for_timeout(500); cp.set_offline(True); h.reload(); h.wait_for_selector('.s'); h.click('#playBtn'); s3 = follow(h, 4); check('plays offline', len(s3) >= 2 and not h.inner_text('#status'), s3); h.click('#playBtn'); cp.set_offline(False)
     # changing the narrator by hand marks only that chapter
@@ -61,9 +61,9 @@ with sync_playwright() as p:
     # stop part-way, then an expired sign-in part-way: nothing is lost
     BOOK.append(('Chapter 3 – Long', ['Stone number %d was heavy, and she lifted it anyway.' % i for i in range(12)])); G.docs['d1'] = doc('Manuscript - Book 1 - Test', BOOK, 'r3'); g.click('#refreshBtn'); until(g, "chapterSel.options.length===4"); g.wait_for_timeout(500)
     g.click('#audioAll'); until(g, "audioBar.value>0.2", timeout=200000); g.click('#audioStop'); until(g, done, timeout=60000); kept = g.evaluate("Store.get('audioPart').then(p=>Object.keys(p.have).length)"); print('    ', g.inner_text('#audioProgText'), kept); check('stopping keeps the work', kept >= 2)
-    G.log.clear(); g.evaluate("sessionStorage.setItem('bows:expires',String(Date.now()+66000))"); g.goto(URL); g.wait_for_selector('.s'); g.wait_for_timeout(1500); g.click('#audioBtn'); G.life = 3600; g.click('#audioAll')
+    G.log.clear(); g.evaluate("sessionStorage.setItem('bows:expires',String(Date.now()+66000))"); g.goto(URL); g.wait_for_selector('.s'); g.wait_for_timeout(1500); g.click('#logoBtn'); g.click('#audioBtn'); G.life = 3600; g.click('#audioAll')
     until(g, "window.chapterSel&&chapterSel.options.length===4&&window.audioProgText&&/done/.test(audioProgText.textContent)", timeout=300000); check('sign-in renewed by itself, then finished', any('signin none' in x for x in G.log) and any('upload' in x for x in G.log), G.log)
     # damaged audio falls back to the device voice
     f3 = [k for k, f in G.files.items() if 'Long' in f['name']][0]; G.files[f3]['data'] = G.files[f3]['data'][:3000]; c4, k = device(); k.goto(URL); k.click('#setupBtn'); k.wait_for_selector('.s'); k.select_option('#chapterSel', index=3); k.wait_for_timeout(800); k.click('#playBtn'); k.wait_for_timeout(1200); check('damaged audio falls back', 'device voice' in k.inner_text('#status'), k.inner_text('#status'))
-    k.click('#forgetBtn'); k.click('#forgetBtn'); k.wait_for_selector('#setupBtn'); check('removing takes audio too', k.evaluate("Store.get('audioHere').then(x=>x===undefined)"))
+    k.click('#logoBtn'); k.click('#forgetBtn'); k.click('#forgetBtn'); k.wait_for_selector('#setupBtn'); check('removing takes audio too', k.evaluate("Store.get('audioHere').then(x=>x===undefined)"))
 print('FAILED: ' + ', '.join(bad) if bad else 'all passed'); sys.exit(bool(bad))

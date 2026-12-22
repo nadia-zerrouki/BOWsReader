@@ -23,7 +23,7 @@ with sync_playwright() as p:
         c2 = b.new_context(viewport={'width': 360, 'height': 740}); c2.route('**/*', G.route); h = c2.new_page(); h.goto(URL); h.click('#setupBtn'); h.wait_for_selector('.s'); h.wait_for_timeout(900); check('narrators reach the phone', len(opts(h)) == 3, opts(h))
     if not bad:
         first = lambda g: g.evaluate("voiceSel.options[0].textContent")
-        check('bottom list names the narrator', first(g) == 'Mixed – audio not made yet', first(g)); said = g.evaluate("(playBtn.click(), document.getElementById('status').textContent)"); check('play explains', 'no natural audio' in said, said)
+        check('bottom list names the narrator', first(g) == 'Mixed – no audio yet', first(g)); said = g.evaluate("(playBtn.click(), document.getElementById('status').textContent)"); check('play explains', 'no natural audio' in said, said)
         g.close(); g = c.new_page(); g.goto(URL + LINK); g.wait_for_selector('.s'); g.wait_for_timeout(1500); check('not asked twice', not seen(g) and g.is_visible('#audioPanel'), g.inner_text('#status'))
         c3 = b.new_context(**p.devices['Pixel 7']); c3.route('**/*', G.route); k = c3.new_page(); k.goto(os.environ.get('REAL_LINK') or URL + LINK); k.tap('#setupBtn'); k.wait_for_selector('.s'); k.wait_for_timeout(1500)
         if seen(k): k.tap('text=Use them')

@@ -41,7 +41,6 @@ body::after {
 body { font-family: Inter, system-ui, sans-serif; padding-bottom: 80px; }
 button { font-family: inherit; }
 .wrap { max-width: 760px; margin: 0 auto; padding: 0 16px; }
-header { padding: 18px 0 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 header h1 { font-family: Literata, Georgia, serif; font-weight: 600; font-size: 14px; margin: 0 6px 0 0; }
 .grow { flex: 1; }
 .lab-short { display: none; }
@@ -49,14 +48,7 @@ select, input[type=text] {
   border: 1px solid var(--line); background: var(--paper); color: var(--ink);
   border-radius: 8px; padding: 7px 9px; font: 14px Inter, sans-serif; max-width: 100%;
 }
-#chapterSel { flex: 1; min-width: 0; max-width: none; height: 34px; border-radius: 999px; padding: 0 14px; }
-.row1 { display: flex; align-items: center; gap: 8px; flex: 1 1 320px; min-width: 0; }
-#appIcon { width: 30px; height: 30px; flex: none; }
 .pill { height: 34px; display: inline-flex; align-items: center; }
-/* The width caps the gap between buttons at 16px; on a narrower screen every gap shrinks equally. */
-.row2 { grid-column: 2; grid-row: 1; justify-self: center; display: flex; justify-content: space-between; width: calc(6 * 34px + 5 * 14px); max-width: 100%; }
-.row2 .ibtn { width: 34px; height: 34px; flex: none; }
-body.editing .row2 { justify-content: center; gap: 16px; }
 .ibtn { width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--paper); color: var(--ink); display: grid; place-items: center; cursor: pointer; }
 .ibtn:hover { border-color: var(--accent); }
 #showBmBtn svg { fill: #e05555; stroke: #c23b3b; }
@@ -106,7 +98,7 @@ body.editing .row2 { justify-content: center; gap: 16px; }
 .editbar { display: none; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; margin-bottom: 10px;
   background: var(--hl); color: var(--hl-ink); border-radius: 12px; font-size: 13px; }
 .editbar.on { display: flex; }
-body.editing .tools, body.editing #bmPanel, body.editing .bar, body.editing #addBmBtn, body.editing #showBmBtn, body.editing #refreshBtn, body.editing #editBtn, body.editing #audioBtn, body.editing .foot, body.editing #editTag, body.editing #audioTag { display: none; }
+body.editing .tools, body.editing #bmPanel, body.editing .bar, body.editing #addBmBtn, body.editing #showBmBtn, body.editing #refreshBtn, body.editing #editBtn, body.editing #editTag, body.editing #audioTag { display: none; }
 #reader[contenteditable=true] { outline: none; }
 #reader[contenteditable=true] p { border-radius: 6px; padding: 2px 4px; margin-left: -4px; }
 #reader[contenteditable=true] p:focus-within, #reader[contenteditable=true]:focus p:hover { background: var(--sec); }
@@ -122,10 +114,6 @@ main h2 { font-family: Literata, Georgia, serif; font-weight: 600; font-size: 14
 #starBtn.on { border-color: #e0a800; }
 #reader p { font-family: Literata, Georgia, serif; font-size: 13px; line-height: 1.7; margin: 0 0 0.9em; }
 .topbar { position: sticky; top: 0; z-index: 8; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); padding: 0 12px 2px; margin: 0 -12px 12px; border-radius: 0 0 14px 14px; }
-/* Logo, star, chapter and buttons on one line; equal side columns keep the buttons in the true centre. */
-.topbar header { padding: 10px 0 8px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px 14px; align-items: center; }
-#starBtn { flex: none; }
-.row1 { grid-column: 1; grid-row: 1; }
 .topbar .tools { margin-bottom: 6px; padding: 8px 10px; }
 .topbar .status { margin: 0 0 4px; }
 .s { cursor: pointer; border-radius: 4px; transition: background-color .2s; padding: 1px 0; }
@@ -181,19 +169,12 @@ main h2 { font-family: Literata, Georgia, serif; font-weight: 600; font-size: 14
 #voiceSel { max-width: 200px; padding: 3px 6px; font-size: 12px; }
 .progress { font-size: 11px; color: var(--muted); white-space: nowrap; }
 @media (max-width: 700px) {
-  .topbar header { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .row2 { grid-column: 1; grid-row: 2; width: calc(6 * 44px + 5 * 12px); }
-  .row2 .ibtn { width: 44px; height: 44px; }
-  .row2 .ibtn svg { width: 18px; height: 18px; }
 }
 @media (max-width: 560px) {
   body { padding-bottom: 120px; }
   .wrap { padding: 0 10px; }
   .topbar { padding: 0 10px 2px; margin: 0 -10px 10px; }
-  .topbar header { padding: 8px 0 6px; }
-  #chapterSel { font-size: 16px; height: 38px; }
   .pill { height: 38px; }
-  .ibtn { width: 38px; height: 38px; }
   #findBar { gap: 6px; }
   #findInput { font-size: 16px; height: 38px; }
   .lab-long { display: none; }
@@ -218,7 +199,6 @@ main h2 { font-family: Literata, Georgia, serif; font-weight: 600; font-size: 14
 .card { max-width: 520px; margin: 8px auto; text-align: center; font-size: 15px; line-height: 1.55; }
 .card h2 { font-size: 20px; }
 .card .primary { font-size: 15px; padding: 12px 22px; margin-top: 8px; min-height: 44px; }
-.foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 14px 0; }
 .editbar span { flex: 1; }
 #reader p.here, #reader p.ed { position: relative; }
 #reader p.here::before, #reader p.ed::before { content: ""; position: absolute; left: -9px; top: 0; bottom: 0; width: 3px; background: #e0a800; }
@@ -239,13 +219,13 @@ main h2 { font-family: Literata, Georgia, serif; font-weight: 600; font-size: 14
 #audioProgText { font-variant-numeric: tabular-nums; }
 #audioKeep { margin-bottom: 12px; }
 #narratorRow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; }
-#audioBtn { position: relative; }
-#audioBtn.on { border-color: var(--accent); }
-#audioBtn.due::after { content: ""; position: absolute; top: 1px; right: 1px; width: 8px; height: 8px; border-radius: 50%; background: #e0a800; }
 #audioTag { font: 500 12px Inter, sans-serif; color: var(--muted); margin: -6px 0 12px; }
 #audioTag:empty { display: none; }
 @media (max-width: 560px) { #audioPanel .ghost, #audioPanel .primary { min-height: 40px; } #narrator { font-size: 16px; } }
 [hidden] { display: none !important; }
-body.setup .row1 select, body.setup #starBtn, body.setup .row2, body.setup .bar, body.setup .foot { display: none; }
+body.setup .row1 select, body.setup #starBtn, body.setup .row2, body.setup .bar, body.setup #syncBtn, body.setup #audioBtn { display: none; }
 .card .hint { margin-top: 22px; }
 .card .hint a { color: inherit; }
+.hidden { display: none !important; }
+.phead { display: flex; align-items: center; justify-content: space-between; margin: -4px 0 8px; }
+#logoBtn:disabled { opacity: .45; cursor: default; }

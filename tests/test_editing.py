@@ -49,4 +49,10 @@ with sync_playwright() as p:
     # closing the app while typing; cancel asks first
     g.click('#editTag'); g.click('#editBtn'); replace(g, 'lamp', 'torch'); g.wait_for_timeout(1500); g.goto(URL); g.wait_for_timeout(2500); check('unsaved typing comes back', g.is_visible('#editBar') and 'torch' in g.inner_text('#reader'), status(g))
     g.click('#cancelEditBtn'); check('cancel asks first', g.is_visible('#editBar')); g.click('#cancelEditBtn'); check('cancel restores', 'lamp' in paras(g)[0] and not g.is_visible('#editBar'))
+    # the menu under the logo
+    g.click('#logoBtn'); check('menu order', g.evaluate("[...logoMenu.children].filter(e=>e.textContent&&e.offsetHeight).map(e=>e.textContent).join()") == 'Sync,Book audio,Choose books,Clear device,Privacy,Terms')
+    for name in ('Privacy', 'Terms'):
+        with c.expect_page() as new: g.click('#logoMenu >> text=' + name)
+        q = new.value; q.wait_for_load_state(); check(name + ' opens', name.lower() in q.url and 'BOWsReader' in q.inner_text('h1'), q.url); q.close(); g.click('#logoBtn')
+    g.click('text=Clear device'); check('clear asks again', g.is_visible('text=Press again to clear')); g.keyboard.press('Escape'); g.click('#logoBtn'); g.click('#audioBtn'); check('audio panel opens', g.is_visible('#audioPanel') and not g.is_visible('#logoMenu')); g.click('#audioClose'); check('and closes', not g.is_visible('#audioPanel'))
 print('FAILED: ' + ', '.join(bad) if bad else 'all passed'); sys.exit(bool(bad))
