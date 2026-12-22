@@ -176,7 +176,7 @@ main h2 { font-family: Literata, Georgia, serif; font-weight: 600; font-size: 14
 #stopBtn.on { visibility: visible; }
 .settings { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: 1 1 320px; font-size: 13px; color: var(--muted); }
 .speed { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
-.speed input { width: 80px; flex: none; accent-color: var(--accent); }
+.speed input { width: 110px; flex: none; accent-color: var(--accent); }
 .speed b { color: var(--ink); min-width: 46px; text-align: right; font-weight: 600; }
 #voiceSel { max-width: 200px; padding: 3px 6px; font-size: 12px; }
 .progress { font-size: 11px; color: var(--muted); white-space: nowrap; }

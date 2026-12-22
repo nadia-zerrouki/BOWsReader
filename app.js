@@ -644,7 +644,7 @@
     saveBookmarks(lib.current); paintBookmarks(); renderBmPanel(); setStatus("Bookmark added.");
   });
   $("showBmBtn").addEventListener("click", function () { closeFind(); $("bmPanel").classList.toggle("on"); renderBmPanel(); });
-  function applyRate() { var v = Math.max(1, Math.min(1.5, lib.settings.rate || 1)); lib.settings.rate = v; $("rate").value = v; $("rateLabel").textContent = v.toFixed(2) + "×"; }
+  function applyRate() { var v = Math.max(1, Math.min(4, lib.settings.rate || 1)); lib.settings.rate = v; $("rate").value = v; $("rateLabel").textContent = v.toFixed(2) + "×"; }
   $("rate").addEventListener("input", function () { lib.settings.rate = +this.value; $("rateLabel").textContent = (+this.value).toFixed(2) + "×"; });
   $("rate").addEventListener("change", function () { notes.rate = lib.settings.rate; notes.rateAt = Date.now(); saveNotes(); if (playing) webSpeak(idx); });
   $("voiceSel").addEventListener("change", function () { lsSet("voice", this.value); if (playing) webSpeak(idx); });
