@@ -1,7 +1,7 @@
 {
   "name": "BOWsReader",
   "short_name": "BOWsReader",
-  "id": "./",
+  "id": "/BOWsReader/",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
