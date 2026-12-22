@@ -722,21 +722,23 @@
   // Narrators and name pronunciations arrive by a private link, because they do not belong in public code.
   function readVoice() {
     var m = /^#voice=([\w-]+)$/.exec(location.hash);
-    if (m) { flag("voice", m[1]); history.replaceState(null, "", location.pathname); }
-    var raw = flag("voice"); if (!raw) return null;
+    if (m) { lsSet("offer", m[1]); history.replaceState(null, "", location.pathname); }
+    var raw = lsGet("offer", ""); if (!raw) return null;
     try { var o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw.replace(/-/g, "+").replace(/_/g, "/")), function (x) { return x.charCodeAt(0); }))); return Array.isArray(o.narrators) && o.names && o.openers ? o : null; } catch (e) { return null; }
   }
   function offerVoice() {
     var o = readVoice(); if (!o || !lib.order.length) return false;
-    var n = $("notice"), yes = document.createElement("button"), no = document.createElement("button"); n.textContent = ""; n.classList.add("on");
+    var n = $("offer"), yes = document.createElement("button"), no = document.createElement("button"); n.textContent = ""; n.classList.add("on");
     n.appendChild(document.createTextNode("Use the narrators " + o.narrators.map(function (x) { return x.name; }).join(" and ") + ", with " + count(Object.keys(o.names).length, "name pronunciation") + "? "));
     yes.className = "primary"; yes.textContent = "Use them"; no.className = "ghost"; no.textContent = "Not now"; n.appendChild(yes); n.appendChild(document.createTextNode(" ")); n.appendChild(no);
-    no.addEventListener("click", function () { flag("voice", null); showNotice(""); offerBring(); });
+    no.addEventListener("click", function () { lsSet("offer", ""); closeOffer(); offerBring(); });
     yes.addEventListener("click", function () {
-      o.pick = Object.assign({}, o.pick, notes.voice && notes.voice.pick); notes.voice = o; notes.voiceAt = Date.now(); saveNotes(); flag("voice", null); showNotice(""); setStatus("The narrators and pronunciations are saved."); renderAudio(); offerBring();
+      o.pick = Object.assign({}, o.pick, notes.voice && notes.voice.pick); notes.voice = o; notes.voiceAt = Date.now(); saveNotes(); lsSet("offer", ""); closeOffer(); setStatus("The narrators and pronunciations are saved."); renderAudio(); offerBring();
     });
     return true;
   }
+  // Questions have a box of their own, so an ordinary message can never replace one.
+  function closeOffer() { var n = $("offer"); n.textContent = ""; n.classList.remove("on"); }
   function offers() { if (!offerVoice()) offerBring(); }
 
   function useFiles(ids) { notes.docs = ids.map(function (id) { return { id: id }; }); notes.docsAt = Date.now(); dirty = true; flushNotes(); }
@@ -775,8 +777,8 @@
       if (!s || chapters[id].bookmarks.some(function (x) { return x.s === s; })) return null;
       return { id: id, i: b.i, s: s, label: s.split(/\s+/).slice(0, 9).join(" ") + (s.split(/\s+/).length > 9 ? "…" : "") };
     }).filter(Boolean);
-    var n = $("notice"); n.textContent = ""; n.classList.add("on");
-    function done(t) { try { sessionStorage.removeItem("bows:bring"); } catch (e) {} showNotice(""); setStatus(t); }
+    var n = $("offer"); n.textContent = ""; n.classList.add("on");
+    function done(t) { try { sessionStorage.removeItem("bows:bring"); } catch (e) {} closeOffer(); setStatus(t); }
     if (!stars.length && !marks.length) { done("Your stars and bookmarks are already here."); return; }
     n.appendChild(document.createTextNode("Bring over " + stars.length + " stars and " + marks.length + " bookmarks from the earlier reader? "));
     var yes = document.createElement("button"); yes.className = "primary"; yes.textContent = "Bring them over"; n.appendChild(yes);

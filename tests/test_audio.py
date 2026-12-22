@@ -28,7 +28,7 @@ with sync_playwright() as p:
         c = b.new_context(viewport={'width': 360 if phone else 1100, 'height': 760}, has_touch=phone, is_mobile=phone); c.route('**/*', G.route); g = c.new_page()
         g.on('pageerror', lambda e: check('no page errors', False, str(e))); g.on('console', lambda m: m.type == 'error' and print('   console:', m.text[:160])); return c, g
     c, g = device(); g.goto(URL + LINK); g.click('#setupBtn'); until(g, "setupTitle.textContent.includes('Choose')"); g.click('#setupBtn'); g.wait_for_selector('.s')
-    g.wait_for_selector('#notice .primary'); print('    ', g.inner_text('#notice')); g.click('#notice .primary')
+    g.wait_for_selector('#offer .primary'); print('    ', g.inner_text('#offer')); g.click('#offer .primary')
     g.select_option('#chapterSel', index=1); g.click('#audioBtn'); check('three chapters to do', '3 chapters have no audio' in g.inner_text('#audioSum')); g.screenshot(path='/tmp/panel1.png')
     done = "!audioAll.hidden && /done|topped|Nothing/.test(audioProgText.textContent)"
     g.click('#audioAll'); until(g, done, timeout=600000); print('    ', g.inner_text('#audioProgText'), G.log); g.screenshot(path='/tmp/panel2.png')
