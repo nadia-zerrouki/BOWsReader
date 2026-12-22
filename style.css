@@ -228,3 +228,9 @@ body.setup .row1 select, body.setup #starBtn, body.setup .row2, body.setup .bar,
 .set-row .set-yes { background: #cfe8d4 !important; color: #17401f !important; }
 .set-row .set-no { background: #f6d5cc !important; color: #6b2413 !important; }
 body.setup #settled, body.editing #settled { display: none; }
+/* Shooting stars. Only position and opacity move, which the graphics chip does by itself. */
+#sky { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.comet { position: absolute; width: 170px; height: 2px; border-radius: 2px; opacity: 0; background: linear-gradient(90deg, transparent, rgba(214, 226, 255, .9)); transform: rotate(-28deg); animation: fly var(--d, 30s) linear infinite; animation-delay: var(--w, 0s); }
+.comet::after { content: ""; position: absolute; right: -2px; top: -1.5px; width: 5px; height: 5px; border-radius: 50%; background: #fff; box-shadow: 0 0 10px 1px #cfe0ff; }
+@keyframes fly { 0% { opacity: 0; translate: 0 0; } 2% { opacity: .85; } 12% { opacity: .85; } 16% { opacity: 0; translate: 520px -276px; } 100% { opacity: 0; translate: 520px -276px; } }
+@media (prefers-reduced-motion: reduce) { .comet { display: none; } }
